@@ -24,6 +24,7 @@ local FORMULA = {
 	dbminbuyout = "dbminbuyout",
 	dbhistorical = "dbhistorical",
 	dbregionmarketavg = "dbregionmarketavg",
+	vendorbuy = "vendorbuy", -- what a merchant sells it for (Stabilized Derivate and other vendor reagents)
 }
 
 --- The old names, from before AuctionIQ's sources were renamed: still read everywhere, and still
@@ -201,8 +202,55 @@ function Prices.ReagentCost(id, basis)
 		local v = paidEach(id)
 		if v then return v, "paid" end
 	end
-	return Prices.Get("aiqbuy", "i:" .. id), "replacement"
+	local buy, vendor = Prices.Get("aiqbuy", "i:" .. id), Prices.Vendor(id)
+	-- a merchant sells it: never pay the AH more, and a vendor-only reagent (no AH price at all)
+	-- still has a cost, so the recipes that use it (transmutes, Wondrous Synergist) can be priced
+	if vendor and (not buy or vendor < buy) then return vendor, "replacement" end -- still today's cost to buy one
+	return buy, "replacement"
 end
+
+-- Reagents a merchant sells that TSM has no vendorbuy price for, at the merchant's price, until a
+-- visit to the merchant records the real one (Prices.RecordMerchant).
+Prices.VENDOR = {
+	[242651] = 500, -- Stabilized Derivate (5s): transmutes, Wondrous Synergist, Box of Rocks
+}
+
+--- What a merchant sells one for, or nil when no merchant does: TSM's vendorbuy, else what a
+--- merchant you visited charged, else the known price above.
+function Prices.Vendor(id)
+	if not id then return nil end
+	local v = Prices.Get("vendorbuy", "i:" .. id)
+	if v and v > 0 then return v end
+	local seen = AuctionIQ.db and AuctionIQ.db.vendorPrices
+	return seen and seen[id] or Prices.VENDOR[id]
+end
+
+--- Record what the open merchant charges in gold for each item (not items bought with currencies
+--- or other items), per single item, so vendor reagents TSM doesn't price still have a cost.
+function Prices.RecordMerchant()
+	if not (AuctionIQ.db and GetMerchantNumItems and GetMerchantItemID) then return 0 end
+	local seen = AuctionIQ.db.vendorPrices or {}
+	AuctionIQ.db.vendorPrices = seen
+	local n = 0
+	for i = 1, GetMerchantNumItems() or 0 do
+		local id = GetMerchantItemID(i)
+		local price, qty, extended
+		if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+			local info = C_MerchantFrame.GetItemInfo(i)
+			if info then price, qty, extended = info.price, info.stackCount, info.hasExtendedCost end
+		elseif GetMerchantItemInfo then
+			local _
+			_, _, price, qty, _, _, _, extended = GetMerchantItemInfo(i)
+		end
+		if id and price and price > 0 and not extended then
+			seen[id] = price / math.max(1, qty or 1)
+			n = n + 1
+		end
+	end
+	if n > 0 then Prices.ClearCache() end
+	return n
+end
+AuctionIQ.On("MERCHANT_SHOW", function() pcall(Prices.RecordMerchant) end)
 
 function Prices.ClearCache()
 	cache, cacheTime, customOK, paidCache = {}, {}, {}, nil

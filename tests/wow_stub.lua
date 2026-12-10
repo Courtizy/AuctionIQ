@@ -189,6 +189,7 @@ TSM_API = {
 		if s == "dbregionsoldperday" then return p.sold end
 		if s == "dbhistorical" then return p.hist end
 		if s == "dbregionsalerate" then return p.salerate end
+		if s == "vendorbuy" then return p.vendor end
 		return nil, "unknown"
 	end,
 }

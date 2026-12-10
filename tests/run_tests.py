@@ -2223,6 +2223,28 @@ check("held basis: the units you hold cost what they'd sell for (opportunity cos
 hg = L.eval("AuctionIQ.Advisor.UnitsCost({ heldCache = { [205] = { n = 5 } } }, 205, 3)")
 check("held basis: no sale price falls back to today's price", hg == 3 * 10000)
 run("AuctionIQ.Prices.CostBasis('replacement')")
+
+# Vendor reagents (Stabilized Derivate): no AH price, but a merchant sells it, so the recipe still has a cost
+run("STUB.prices['i:242651'] = { vendor = 500 }; AuctionIQ.Prices.ClearCache()")
+check("vendor: a vendor-only reagent costs what the merchant charges", L.eval("(AuctionIQ.Prices.ReagentCost(242651))") == 500
+      and AuctionIQ.Scan.ReagentPrice(242651) == 500)
+check("vendor: units of it are priced in the advisor", L.eval("AuctionIQ.Advisor.UnitsCost({}, 242651, 4)") == 2000)
+run("STUB.prices['i:205'].vendor = 2500; AuctionIQ.Prices.ClearCache()")
+check("vendor: a merchant cheaper than the AH wins, still on the replacement basis",
+      L.eval("(AuctionIQ.Prices.ReagentCost(205))") == 2500 and L.eval("select(2, AuctionIQ.Prices.ReagentCost(205))") == "replacement")
+run("STUB.prices['i:205'].vendor = 50000; AuctionIQ.Prices.ClearCache()")
+check("vendor: a dearer merchant doesn't raise the AH price", L.eval("(AuctionIQ.Prices.ReagentCost(205))") == 10000)
+run("STUB.prices['i:205'].vendor = nil; STUB.prices['i:242651'] = nil; AuctionIQ.Prices.ClearCache()")
+check("vendor: Stabilized Derivate is priced even when TSM has no vendorbuy for it", AuctionIQ.Prices.Vendor(242651) == 500
+      and L.eval("(AuctionIQ.Prices.ReagentCost(242651))") == 500)
+run("""GetMerchantNumItems = function() return 3 end
+GetMerchantItemID = function(i) return ({ 242651, 990001, 990002 })[i] end
+GetMerchantItemInfo = function(i) if i == 1 then return 'Stabilized Derivate', 1, 600, 1 elseif i == 2 then return 'Pack', 1, 1000, 5
+  else return 'Token buy', 1, 0, 1, -1, true, true, true end end
+AuctionIQ.Prices.RecordMerchant()""")
+check("vendor: a merchant visit records its gold prices per item, not currency buys",
+      AuctionIQ.Prices.Vendor(242651) == 600 and AuctionIQ.Prices.Vendor(990001) == 200 and AuctionIQ.Prices.Vendor(990002) is None)
+run("AuctionIQ.db.vendorPrices = nil; GetMerchantNumItems, GetMerchantItemID, GetMerchantItemInfo = nil, nil, nil; AuctionIQ.Prices.ClearCache()")
 check("replacement basis: every unit at today's price", L.eval("AuctionIQ.Advisor.UnitsCost({ heldCache = { [205] = { n = 5, each = 4000 } } }, 205, 8)") == 80000)
 run("AuctionIQ.Prices.CostBasis('held')")
 hl = L.eval("AuctionIQ.Advisor.HeldLine({ id = 205, n = 8, buy = 10000 }, { heldCache = { [205] = { n = 5, each = 4000 } } })")

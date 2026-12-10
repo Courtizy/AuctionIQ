@@ -72,6 +72,9 @@ local function unitsCost(model, id, n)
 	if n <= 0 then return 0 end
 	local buy, via = reagentPrice(model, id)
 	buy = listedEach(model, id, n, via) or buy
+	-- a merchant's price caps what the AH listings say: buy it from the vendor instead
+	local vendor = not via and AuctionIQ.Prices.Vendor and AuctionIQ.Prices.Vendor(id)
+	if vendor and (not buy or vendor < buy) then buy = vendor end
 	if not (AuctionIQ.Prices.CostBasis and AuctionIQ.Prices.CostBasis() == "held") then return buy and n * buy end
 	local h = heldInfo(model, id)
 	local own = math.min(n, h.n)
