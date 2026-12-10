@@ -121,6 +121,7 @@ local function newFrame(parent, kind, template)
 		if not rawget(f, "texs") then rawset(f, "texs", {}) end
 		table.insert(rawget(f, "texs"), t)
 		function t:SetVertexColor(r, g, b) self.vc = { r, g, b } end
+		function t:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
 		function t:SetPoint(...) whole(select(2, ...)); self.pt = { ... } end
 		function t:ClearAllPoints() self.pt = nil end
 		function t:SetSize(w, h) whole(w, h); self.w, self.h = w, h end

@@ -47,6 +47,8 @@ run('SlashCmdList.AUCTIONIQ("")')
 check("/aiq opens the window on Craft", A.Shell.IsShown() and A.Shell.current == "craft")
 run('SlashCmdList.AUCTIONIQ("sales")')
 check("/aiq sales opens Analytics", A.Shell.current == "analytics")
+check("a page still to come sits on an opaque card, so the game world doesn't show through",
+      L.eval("(function() local p = AuctionIQ.Shell.frame.pages.analytics; return AuctionIQ.Shell.Pages.analytics ~= nil or (p.card ~= nil and p.card.color[4] == 1) end)()"))
 run('SlashCmdList.AUCTIONIQ("orders")')
 check("/aiq orders isn't a Forever tab", A.Shell.current == "analytics")
 run('SlashCmdList.AUCTIONIQ("")')

@@ -144,6 +144,13 @@ local function build()
 		if Shell.Pages[key] then
 			note:Hide()
 			Shell.Pages[key].build(page)
+		else
+			-- a page still to come sits on a card, as the built pages' tables do: the window's own
+			-- background alone lets the game world show through (ElvUI repaints it lighter)
+			local card = page:CreateTexture(nil, "BACKGROUND", nil, 1)
+			card:SetAllPoints()
+			card:SetColorTexture(T.panel[1], T.panel[2], T.panel[3], 1)
+			page.card = card
 		end
 	end
 
