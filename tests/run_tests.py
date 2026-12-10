@@ -4694,6 +4694,14 @@ STUB.saveAccent = T.accent; T.accent = { 1, 1, 1 }
 STUB.prim = T.Primary(T.Button(CreateFrame('Frame'), 'Craft', 100, 20))
 T.accent = STUB.saveAccent""")
 check("theme: a Primary button on Priest white has a dark label", L.eval("STUB.prim.text.color[1] < 0.2"))
+# built on a dark accent, then the theme turns Priest white (ElvUI's colour arriving after the window): it repaints
+run("""local T = AuctionIQ.Theme
+STUB.prim2 = T.Primary(T.Button(CreateFrame('Frame'), 'Scan', 100, 20))
+STUB.saveThemeHex = T.ThemeHex; T.ThemeHex = function() return 'ffffff', 'toxiui' end
+T.Use(T.palette)""")
+check("theme: a filled button repaints its label when the accent turns white", L.eval("STUB.prim2.text.color[1] < 0.2"))
+run("AuctionIQ.Theme.ThemeHex = STUB.saveThemeHex; AuctionIQ.Theme.Use(AuctionIQ.Theme.palette)")
+check("theme: and back to white on the blue accent", L.eval("STUB.prim2.text.color[1] == 1"))
 # the Craft button fills like a cast bar while a batch crafts, and counts the batch
 run("""local T = AuctionIQ.Theme
 STUB.cb = T.Primary(T.Button(CreateFrame('Frame'), 'CRAFT 2', 102, 28)); STUB.cb.label = 'Craft 2'

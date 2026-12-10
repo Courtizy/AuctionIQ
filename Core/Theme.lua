@@ -148,7 +148,6 @@ end
 function T.Follow()
 	T.Use(T.palette)
 	for _, t in ipairs(accentTex) do t:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1) end
-	for _, b in ipairs(primaries) do T.Primary(b) end
 	if btnFonts then T.ButtonFonts() end
 	for _, fs in ipairs(brandTitles) do
 		local name = rawget(fs, "aiqName")
@@ -175,6 +174,9 @@ function T.Use(name)
 	-- the theme colour (ElvUI/ToxiUI) for the accent, and for what was gold emphasis too
 	if pal.themeAccent then T.hex.accent = brand; T.accent = hex(brand); T.hex.gold = brand; T.gold = hex(brand) end
 	if T.Sync then T.Sync() end
+	-- filled buttons repaint, so their label stays readable on the new accent (dark on a light one)
+	if btnFonts then T.ButtonFonts() end
+	for _, b in ipairs(primaries) do T.Primary(b) end
 end
 
 --- Relative luminance (WCAG) of a colour { r, g, b } in 0..1.
@@ -413,7 +415,7 @@ function T.Primary(b)
 	t:SetPoint("BOTTOMRIGHT", -1, 1)
 	t:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.92)
 	b.aiqFill = t
-	if not b.aiqPrimary then primaries[#primaries + 1] = b end
+	if not primaries[b] then primaries[b] = true; primaries[#primaries + 1] = b end
 	b.aiqPrimary = true
 	local f = T.ButtonFonts and T.ButtonFonts()
 	if f and b.SetNormalFontObject and not b.text then b:SetNormalFontObject(f.dark); b:SetHighlightFontObject(f.dark) end
