@@ -387,7 +387,11 @@ end
 function CraftUI.CraftOne()
 	local row = selectedRow()
 	if not row then return end
-	if R.Craft(row.recipe, 1) then S.done = S.done + 1 end
+	if R.Craft(row.recipe, 1) then
+		S.done = S.done + 1
+		local page = CraftUI.page
+		if page and page.detail and page.detail.button then T.CraftProgress(page.detail.button, 1, CraftUI.Refresh) end
+	end
 	CraftUI.Refresh()
 end
 

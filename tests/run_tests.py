@@ -4684,6 +4684,40 @@ run("STUB.sellThrough = {}")
 # carry the accent line or a shaded card
 check("theme: T.Card gives a shaded card with an accent line", L.eval("select(2, AuctionIQ.Theme.Card(CreateFrame('Frame'), 0, 0, 10, 10, true)) ~= nil"))
 check("theme: T.Primary fills a button", L.eval("type(AuctionIQ.Theme.Primary(AuctionIQ.Theme.Button(CreateFrame('Frame'), 'x2', 10, 10)).aiqFill) == 'table'"))
+# a light theme colour (Priest white, Rogue yellow, Monk jade) gets a dark label on its fill, not white on white
+check("theme: white label on a dark accent", L.eval("AuctionIQ.Theme.OnAccent({ 0.25, 0.78, 0.92 })[1] == 1"))
+check("theme: dark label on Priest white", L.eval("AuctionIQ.Theme.OnAccent({ 1, 1, 1 })[1] < 0.2"))
+check("theme: dark label on Rogue yellow", L.eval("AuctionIQ.Theme.OnAccent({ 1, 0.96, 0.41 })[1] < 0.2"))
+check("theme: white label on Hunter green", L.eval("AuctionIQ.Theme.OnAccent({ 0.67, 0.83, 0.45 })[1] == 1"))
+run("""local T = AuctionIQ.Theme
+STUB.saveAccent = T.accent; T.accent = { 1, 1, 1 }
+STUB.prim = T.Primary(T.Button(CreateFrame('Frame'), 'Craft', 100, 20))
+T.accent = STUB.saveAccent""")
+check("theme: a Primary button on Priest white has a dark label", L.eval("STUB.prim.text.color[1] < 0.2"))
+# built on a dark accent, then the theme turns Priest white (ElvUI's colour arriving after the window): it repaints
+run("""local T = AuctionIQ.Theme
+STUB.prim2 = T.Primary(T.Button(CreateFrame('Frame'), 'Scan', 100, 20))
+STUB.saveThemeHex = T.ThemeHex; T.ThemeHex = function() return 'ffffff', 'toxiui' end
+T.Use(T.palette)""")
+check("theme: a filled button repaints its label when the accent turns white", L.eval("STUB.prim2.text.color[1] < 0.2"))
+run("AuctionIQ.Theme.ThemeHex = STUB.saveThemeHex; AuctionIQ.Theme.Use(AuctionIQ.Theme.palette)")
+check("theme: and back to white on the blue accent", L.eval("STUB.prim2.text.color[1] == 1"))
+# the Craft button fills like a cast bar while a batch crafts, and counts the batch
+run("""local T = AuctionIQ.Theme
+STUB.cb = T.Primary(T.Button(CreateFrame('Frame'), 'CRAFT 2', 102, 28)); STUB.cb.label = 'Craft 2'
+STUB.cbDone = false
+T.CraftProgress(STUB.cb, 2, function() STUB.cbDone = true end)
+STUB.castStart = STUB.gametime
+UnitCastingInfo = function() return 'Craft', '', 0, STUB.castStart * 1000, (STUB.castStart + 2) * 1000 end
+STUB.cbFire = nil""")
+check("craft progress: the label counts the batch", L.eval("STUB.cb.text:GetText() == 'Crafting 1 / 2'"))
+run("STUB.Fire('UNIT_SPELLCAST_START', 'player', 'Cast-1', 5); STUB.gametime = STUB.gametime + 1; AuctionIQ.Theme.CraftTick()")
+check("craft progress: half a cast of two fills a quarter", L.eval("STUB.cb.aiqShade.shown and STUB.cb.aiqShade.w == 75"))
+run("STUB.Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'Cast-1', 5)")
+check("craft progress: the second craft counts on", L.eval("STUB.cb.text:GetText() == 'Crafting 2 / 2' and not STUB.cbDone"))
+run("STUB.castStart = STUB.gametime; STUB.Fire('UNIT_SPELLCAST_START', 'player', 'Cast-2', 5); STUB.Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'Cast-2', 5)")
+check("craft progress: done after the batch, label back", L.eval("STUB.cbDone and STUB.cb.text:GetText() == 'CRAFT 2' and not STUB.cb.aiqShade.shown and not AuctionIQ.Theme.Crafting(STUB.cb)"))
+run("UnitCastingInfo = nil")
 
 # Accounting statements
 St = AuctionIQ.Statements

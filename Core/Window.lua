@@ -679,7 +679,7 @@ function W.SidePanel(parent, width, height, opts)
 		if k == 1 then T.Primary(b) end
 		b:SetScript("OnClick", function(self)
 			if not self.run or self.blocked then return end
-			if opts.onAction then opts.onAction(self) else self.run() end
+			if opts.onAction then opts.onAction(self) else self.run(self) end
 		end)
 		local enter = b.GetScript and b:GetScript("OnEnter")
 		b:SetScript("OnEnter", function(self)

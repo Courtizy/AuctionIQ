@@ -586,7 +586,7 @@ local function build()
 	-- what it makes and costs at today's prices, its reagents at what they cost you, craft or sell,
 	-- and the Queue buttons, with a quantity stepper on the card
 	detail = Wd.SidePanel(frame, SIDE, CARD_H, { rows = 5, srows = 7, buttons = 4,
-		onAction = function(self) self.run() end, stepper = function(d) SUI.SetQty(qty + d) end })
+		onAction = function(self) self.run(self) end, stepper = function(d) SUI.SetQty(qty + d) end })
 	detail:SetPoint("TOPLEFT", W - SIDE - GUT, -48)
 	SUI.BuildDetails()
 	frame:EnableMouseWheel(true)

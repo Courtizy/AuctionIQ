@@ -124,7 +124,7 @@ function T.Wordmark()
 end
 
 -- Title bars and accent rules that follow the theme colour when it changes.
-local brandTitles, accentTex = {}, {}
+local brandTitles, accentTex, primaries = {}, {}, {}
 local btnFonts -- the button lettering font objects (T.ButtonFonts)
 
 --- Put the brand in a title bar: the wordmark in Montserrat Black, then the window's name in grey.
@@ -174,6 +174,23 @@ function T.Use(name)
 	-- the theme colour (ElvUI/ToxiUI) for the accent, and for what was gold emphasis too
 	if pal.themeAccent then T.hex.accent = brand; T.accent = hex(brand); T.hex.gold = brand; T.gold = hex(brand) end
 	if T.Sync then T.Sync() end
+	-- filled buttons repaint, so their label stays readable on the new accent (dark on a light one)
+	if btnFonts then T.ButtonFonts() end
+	for _, b in ipairs(primaries) do T.Primary(b) end
+end
+
+--- Relative luminance (WCAG) of a colour { r, g, b } in 0..1.
+function T.Luminance(c)
+	local function ch(v) v = v or 0; return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+	return 0.2126 * ch(c[1]) + 0.7152 * ch(c[2]) + 0.0722 * ch(c[3])
+end
+
+--- The label colour for text on an accent fill (T.Primary): white, or the dark panel colour when the
+--- accent is so light that white would vanish (Priest's white, Rogue's yellow, Monk's jade).
+function T.OnAccent(accent)
+	accent = accent or T.accent
+	if accent and T.Luminance(accent) > 0.6 then return { 0.102, 0.102, 0.102 } end
+	return { 1, 1, 1 }
 end
 
 -- "|cffe0a83atext|r" in a theme colour.
@@ -325,7 +342,8 @@ function T.ButtonFonts()
 	if btnFonts.normal.SetTextColor then
 		btnFonts.normal:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
 		btnFonts.hover:SetTextColor(T.fg[1], T.fg[2], T.fg[3])
-		btnFonts.dark:SetTextColor(1, 1, 1) -- the label on an accent-filled button (T.Primary): white
+		local on = T.OnAccent() -- the label on an accent-filled button (T.Primary): white, dark on a light accent
+		btnFonts.dark:SetTextColor(on[1], on[2], on[3])
 	end
 	return btnFonts
 end
@@ -364,7 +382,7 @@ function T.Button(parent, label, w, h)
 	end)
 	b:SetScript("OnLeave", function(self)
 		self:SetBackdropBorderColor(T.line[1], T.line[2], T.line[3], 1)
-		if self.aiqPrimary then fs:SetTextColor(1, 1, 1) else fs:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end
+		if self.aiqPrimary then local on = T.OnAccent(); fs:SetTextColor(on[1], on[2], on[3]) else fs:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end
 	end)
 	fs:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
 	return b
@@ -388,7 +406,8 @@ function T.Card(parent, x, y, w, h, accent)
 end
 
 --- The main action of a panel, as the design draws it: the button filled solid with the accent
---- colour, its label white and bold. Hovering brightens it instead of recolouring the label.
+--- colour, its label white and bold (dark on a light accent such as Priest white, so it stays
+--- readable). Hovering brightens it instead of recolouring the label. Follows theme changes.
 function T.Primary(b)
 	if not b or not b.CreateTexture then return b end
 	local t = type(b.aiqFill) == "table" and b.aiqFill or b:CreateTexture(nil, "BORDER")
@@ -396,15 +415,101 @@ function T.Primary(b)
 	t:SetPoint("BOTTOMRIGHT", -1, 1)
 	t:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.92)
 	b.aiqFill = t
+	if not primaries[b] then primaries[b] = true; primaries[#primaries + 1] = b end
 	b.aiqPrimary = true
 	local f = T.ButtonFonts and T.ButtonFonts()
 	if f and b.SetNormalFontObject and not b.text then b:SetNormalFontObject(f.dark); b:SetHighlightFontObject(f.dark) end
 	local fs = b.text or (b.GetFontString and b:GetFontString())
 	if fs and fs.SetTextColor then
 		T.TitleFont(fs, nil, "bold")
-		fs:SetTextColor(1, 1, 1)
+		local on = T.OnAccent()
+		fs:SetTextColor(on[1], on[2], on[3])
 	end
 	return b
+end
+
+--- T.Crafting(b): whether b is showing craft progress now.
+function T.Crafting(b) return b ~= nil and craftBtn == b end
+
+--- Craft progress on a main button: once a craft of total starts from b, the button's fill grows left
+--- to right with the cast (like a cast bar) and its label counts "Crafting 3 / 10" for a batch. It
+--- ends when the batch is done, the cast fails or is interrupted, or no cast starts within 3 s;
+--- onDone (optional) runs then, to redraw the window.
+local craftBtn, craftState, craftDriver -- the button crafting now and its batch
+local function craftShade(b)
+	local t = type(b.aiqShade) == "table" and b.aiqShade or b:CreateTexture(nil, "BORDER", nil, 2)
+	t:ClearAllPoints()
+	t:SetPoint("TOPRIGHT", -1, -1)
+	t:SetPoint("BOTTOMRIGHT", -1, 1)
+	t:SetColorTexture(0, 0, 0, 0.5)
+	b.aiqShade = t
+	return t
+end
+local function craftEnd()
+	local b, c = craftBtn, craftState
+	craftBtn, craftState = nil, nil
+	if craftDriver then craftDriver:Hide() end
+	if not b then return end
+	if type(b.aiqShade) == "table" then b.aiqShade:Hide() end
+	local fs = b.text or (b.GetFontString and b:GetFontString())
+	-- the label the window last gave it (a detail panel's buttons read in capitals), else the one it had
+	local txt = type(b.label) == "string" and b.label:upper() or (c and c.label)
+	if fs and txt then fs:SetText(txt) end
+	if c and type(c.onDone) == "function" then pcall(c.onDone) end
+end
+T.CraftEnd = craftEnd
+local function craftTick()
+	local b, c = craftBtn, craftState
+	if not (b and c) then return craftEnd() end
+	local now = GetTime and GetTime() or 0
+	local part = 0
+	if c.startT and c.endT and c.endT > c.startT then part = math.min(1, math.max(0, (now - c.startT) / (c.endT - c.startT)))
+	elseif not c.startT and now - c.clicked > 3 then return craftEnd() end
+	local pct = math.min(1, (c.done + part) / c.total)
+	local w = (b.GetWidth and b:GetWidth() or 0) - 2
+	local shade = craftShade(b)
+	local left = math.floor(w * (1 - pct) + 0.5) -- whole pixels: a fractional edge blurs
+	if left > 0 then shade:SetWidth(left) end
+	shade:SetShown(left > 0)
+	local fs = b.text or (b.GetFontString and b:GetFontString())
+	if fs then fs:SetText(c.total > 1 and ("Crafting %d / %d"):format(math.min(c.done + 1, c.total), c.total) or "Crafting...") end
+end
+T.CraftTick = craftTick
+local function craftEvent(_, event, unit)
+	local c = craftState
+	if unit ~= "player" or not c then return end
+	if event == "UNIT_SPELLCAST_START" then
+		local s, e = select(4, UnitCastingInfo("player"))
+		if s and e then c.startT, c.endT = s / 1000, e / 1000 else c.startT, c.endT = GetTime(), GetTime() end
+	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+		if not c.startT then return end -- an instant cast that isn't ours
+		c.done = c.done + 1
+		c.startT, c.endT = nil, nil
+		c.clicked = GetTime and GetTime() or 0 -- the next craft of the batch has 3 s to start
+		if c.done >= c.total then return craftEnd() end
+	elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
+		if c.startT or event == "UNIT_SPELLCAST_INTERRUPTED" then return craftEnd() end
+	end
+	craftTick()
+end
+function T.CraftProgress(b, total, onDone)
+	if not (b and b.CreateTexture and CreateFrame) then return end
+	if craftBtn and craftBtn ~= b then craftEnd() end
+	if not craftDriver then
+		craftDriver = CreateFrame("Frame")
+		for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do
+			pcall(craftDriver.RegisterEvent, craftDriver, ev) -- the handler keeps to the player
+		end
+		craftDriver:SetScript("OnEvent", craftEvent)
+		craftDriver:SetScript("OnUpdate", craftTick)
+	end
+	local fs = b.text or (b.GetFontString and b:GetFontString())
+	local old = craftBtn == b and craftState
+	craftState = { total = math.max(1, tonumber(total) or 1), done = 0, clicked = GetTime and GetTime() or 0,
+		label = old and old.label or (fs and fs.GetText and fs:GetText()), onDone = onDone }
+	craftBtn = b
+	craftDriver:Show()
+	craftTick()
 end
 
 --- n screen pixels, in a region's units at its scale: a 1 px line stays one crisp pixel at any UI
