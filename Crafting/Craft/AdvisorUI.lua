@@ -1713,9 +1713,11 @@ function AUI.Card(n, scan)
 		or nil
 	local actions = { { label = string.format("Craft %d", math.max(1, can)), off = craftOff,
 		tip = "Crafts the picked rank now, with these reagents" .. (r and r.concentration and " and Concentration" or "") .. ".",
-		run = function()
+		run = function(btn)
 			local ok, why = AuctionIQ.Queue.CraftNow(result, r, can)
 			if not ok then AuctionIQ.Print("can't craft that: " .. tostring(why)) end
+			-- the button fills like a cast bar while the batch crafts
+			if ok and btn then AuctionIQ.Theme.CraftProgress(btn, can) end
 			return ok
 		end },
 		{ label = label, off = off, tip = "Adds the picked rank to the queue, with these reagents.",
