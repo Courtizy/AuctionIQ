@@ -1417,8 +1417,6 @@ SUI.RenderDetail = renderDetail
 local rowCache, rowGen = { rows = setmetatable({}, { __mode = "k" }) }, 0
 SUI.ROW_AGE = 60
 function SUI.InvalidateRows() rowGen = rowGen + 1 end
---- A saved scan row as the list last worked it out (today's prices), or nil. For the game list's tags.
-function SUI.WorkedRow(saved) return rowCache.rows[saved] end
 for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "SKILL_LINES_CHANGED", "TRAIT_CONFIG_UPDATED", "PLAYERBANKSLOTS_CHANGED", "NEW_RECIPE_LEARNED" }) do
 	AuctionIQ.On(ev, SUI.InvalidateRows)
 end
@@ -1596,8 +1594,6 @@ function SUI.Draw()
 	end
 	AuctionIQ.Measure("craft redraw: side card", renderDetail)
 	AuctionIQ.Measure("craft redraw: details", renderDetails)
-	-- the game list's tags follow today's numbers
-	if AuctionIQ.ListTags then AuctionIQ.ListTags.Refresh() end
 	return out
 end
 

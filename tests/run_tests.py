@@ -1119,49 +1119,6 @@ check("craft list: the strip says Concentration and links Orders and First craft
 check("craft list: short gold, signed gains", list(nw.short.values()) == ["1,140g", "+96g", "-23g", "85s"])
 check("craft card: Queue says buy reagents when you can make none now, Max when some",
       plain(nw.buy) == "Queue 3, buy reagents" and plain(nw.max) == "Queue 3 \u00b7 Max 2")
-# the game's own recipe list: a profit tag on each recipe row, nothing on category rows
-lt = L.eval("""(function(potID)
-  local oldPF = ProfessionsFrame
-  local function row(id, cat)
-    -- a plain row like the game's: only the fields it has (a stub frame answers every field)
-    local holder = CreateFrame("Frame")
-    local f = { SkillUps = {}, CollapseButton = cat and {} or nil, Label = holder:CreateFontString() }
-    function f:CreateFontString(...) return holder:CreateFontString(...) end
-    f.GetElementData = function() return { GetData = function() return cat and { categoryInfo = {} } or { recipeInfo = { recipeID = id } } end } end
-    return f
-  end
-  local frames = { row(potID), row(nil, true), row(987654) }
-  local sb = { visible = true }
-  function sb:IsVisible() return self.visible end
-  function sb:ForEachFrame(fn) for _, f in ipairs(frames) do fn(f) end end
-  sb.updates = 0
-  function sb:Update() self.updates = self.updates + 1 end
-  ProfessionsFrame = CreateFrame("Frame"); ProfessionsFrame.CraftingPage = { RecipeList = { ScrollBox = sb } }
-  AuctionIQ.ListTags.Hook(); AuctionIQ.ListTags.Refresh()
-  local out = { pot = frames[1].aiqTag and frames[1].aiqTag:GetText(), potShown = frames[1].aiqTag and not frames[1].aiqTag.hidden,
-    cat = frames[2].aiqTag == nil, unscanned = frames[3].aiqTag == nil or frames[3].aiqTag.hidden }
-  -- a long name: 300 wide from x 100, the tag from x 300: cut to stop 4 short of it, then put back
-  local lab = frames[1].Label
-  lab.left, lab.w = 100, 300; frames[1].aiqTag.left = 300
-  AuctionIQ.ListTags.Refresh()
-  out.cut = lab.w
-  AuctionIQ.db.settings.listTags = false; AuctionIQ.ListTags.Refresh(); AuctionIQ.db.settings.listTags = nil
-  out.back = lab.w
-  AuctionIQ.ListTags.Refresh()
-  out.fits = out.cut == 196 and out.back == 300 and lab.w == 196
-  local made = frames[1].aiqTag
-  sb:Update()
-  out.reused = frames[1].aiqTag == made and sb.updates == 1
-  AuctionIQ.db.settings.listTags = false; AuctionIQ.ListTags.Refresh(); out.off = frames[1].aiqTag.hidden
-  AuctionIQ.db.settings.listTags = nil
-  out.gold = { AuctionIQ.ListTags.Gold(4123456), AuctionIQ.ListTags.Gold(-230000), AuctionIQ.ListTags.Gold(8500) }
-  ProfessionsFrame = oldPF
-  return out end)""")(pot.recipeID)
-check("list tags: a scanned recipe's row in the game's list shows its profit; categories and unscanned recipes show none",
-      lt.pot is not None and re.search(r"[+-]\d+[gs]", plain(lt.pot)) and lt.potShown and lt.cat and lt.unscanned)
-check("list tags: a long recipe name stops at the tag instead of running under it, and gets its width back without one", lt.fits)
-check("list tags: redrawn after the list's own update, on the same font string; off with the setting",
-      lt.reused and lt.off and list(lt.gold.values()) == ["+412g", "-23g", "+85s"])
 
 
 # Cooldowns
