@@ -3572,6 +3572,35 @@ check("orders: after a bag change one order is worked out at once and the rest k
       bud.now == 1 and bud.behind == (bud.n > 1) and bud.n == S.first)
 check("orders: the rest are worked out on the next frames and the list is drawn once more",
       bud.later == bud.n and bud.caught and bud.drawn == (1 if bud.n > 1 else 0))
+# opening Work orders with orders not seen before: past the budget they show their name and
+# customer, "working out...", no Claim button, and their numbers arrive on the next frames
+nw = L.eval("""(function()
+  local O = AuctionIQ.Orders
+  local keep, keepClock, keepGet = O.LIST_MS, debugprofilestop, C_CraftingOrders.GetCrafterOrders
+  O.LIST_MS = -1
+  debugprofilestop = function() return os.clock() * 1000 end
+  C_CraftingOrders.GetCrafterOrders = function()
+    local out = {}
+    for _, o in ipairs(keepGet()) do
+      local c = {}; for k, v in pairs(o) do c[k] = v end
+      c.tipAmount = (c.tipAmount or 0) + 1
+      out[#out + 1] = c
+    end
+    return out
+  end
+  local list = O.List()
+  local pending, named = 0, true
+  for _, d in ipairs(list) do if d.pending then pending = pending + 1; named = named and d.name ~= nil and d.name ~= "?" and d.ok == false end end
+  STUB.RunTimers(); STUB.RunTimers(); STUB.RunTimers()
+  local after = 0
+  for _, d in ipairs(O.List()) do if d.pending then after = after + 1 end end
+  C_CraftingOrders.GetCrafterOrders = keepGet
+  O.LIST_MS, debugprofilestop = keep, keepClock
+  O.Invalidate(); O.List(true)
+  return { n = #list, pending = pending, named = named, after = after }
+end)()""")
+check("orders: new orders past the budget show their name with numbers to come, and all are worked out on the next frames",
+      nw.pending == nw.n - 1 and nw.named and nw.after == 0)
 run("AuctionIQ.Orders.Analyze = STUB.oldAnalyze; AuctionIQ.Orders.MAX_AGE = -1")
 run("AuctionIQ.ScanUI.SortBy('from')")
 srt = list(AuctionIQ.ScanUI.Refresh().values())

@@ -357,6 +357,11 @@ function O.List(sync)
 		if not (c and c.gen == gen and c.sig == sig and now - c.at < O.MAX_AGE) then
 			if t0 and c and c.entry and c.sig == sig and worked > 0 and stamp() - t0 > O.LIST_MS then
 				behind = true -- the same order: its last numbers stand until the next frame
+			elseif t0 and not (c and c.sig == sig) and worked > 0 and stamp() - t0 > O.LIST_MS then
+				-- a new order past the budget (opening Work orders, a fresh fetch): its name and
+				-- customer now, its numbers on a later frame
+				behind = true
+				c = { gen = -1, sig = sig, at = now, entry = O.StandIn(order) }
 			else
 				c = { gen = gen, sig = sig, at = now, entry = O.Row(order) }
 				worked = worked + 1
@@ -376,6 +381,22 @@ function O.List(sync)
 		return (a.profit or -math.huge) > (b.profit or -math.huge)
 	end)
 	return out
+end
+
+--- An order not worked out yet: what the game says about it, without the advisor's search.
+--- pending = true; ok = false until O.List works it out on a later frame.
+function O.StandIn(order)
+	local line, expansion
+	if AuctionIQ.Scan and AuctionIQ.Scan.Expansion then line, expansion = AuctionIQ.Scan.Expansion(order.spellID) end
+	local current = AuctionIQ.Scan and AuctionIQ.Scan.CurrentLine and AuctionIQ.Scan.CurrentLine()
+	local info = C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(order.spellID)
+	return { order = order, orderID = order.orderID, recipeID = order.spellID, item = order.itemID, pending = true,
+		name = (info and info.name) or (order.itemID and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(order.itemID)) or "?",
+		from = order.customerName or TYPES[order.orderType] or "?", kind = TYPES[order.orderType] or "?",
+		minQuality = order.minQuality, commission = (order.tipAmount or 0) - (order.consortiumCut or 0),
+		ok = false, learned = not (info and info.learned == false),
+		line = line, expansion = expansion, current = not line or not current or line == current,
+		customer = order.orderType == 3 and "NPC" or order.customerName or TYPES[order.orderType] or "?" }
 end
 
 --- One order worked out for the list (uncached; O.List keeps these).
