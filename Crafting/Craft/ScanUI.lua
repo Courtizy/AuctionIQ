@@ -28,7 +28,7 @@ local TWN = NW - 2 * GUT - 10 -- its table's width inside the card
 local STRIP_Y, STRIP_H = -32, 24
 local LY = STRIP_Y - STRIP_H - GUT -- the list card's top
 local NCARD_H = NR * H + 28
-local PANEL_H = 186 -- the card under the list
+local PANEL_H = 172 -- the card under the list
 local CY = LY - NCARD_H - GUT -- its top
 local FOOT_Y = CY - PANEL_H - GUT
 local NH = -FOOT_Y + 28
@@ -519,8 +519,8 @@ local function newCard(parent, width, height, onStep)
 	local body = CreateFrame("Frame", nil, c)
 	body:SetPoint("TOPLEFT", 0, 0); body:SetSize(width, height)
 	-- two tiles; with one craft the first takes the whole width
-	-- each tile: its name over its note on the left, the amount on the right between them
-	local TY, TH, GAP = -32, 38, 6
+	-- each tile one line: the Concentration it takes on the left, the profit on the right
+	local TY, TH, GAP = -32, 24, 6
 	c.tiles = {}
 	for k = 1, 2 do
 		local t = { k = k }
@@ -638,14 +638,13 @@ function SUI.DrawCard(c, d)
 			t.tag:SetTextColor(on[1], on[2], on[3])
 		end
 		local dim = on and x.dim
-		t.value:ClearAllPoints(); t.value:SetPoint("TOPLEFT", tx + 8, TY - 13); t.value:SetWidth(w - 16)
+		t.value:ClearAllPoints(); t.value:SetPoint("TOPLEFT", tx + 8, TY - 5); t.value:SetWidth(w - 16)
 		t.value:SetText(not on and "" or dim and x.raw and T.Color("muted", AuctionIQ.FormatMoney(x.raw)) or x.value)
 		-- the name and note take what the amount leaves
 		local lw = w - 16 - math.ceil(t.value:GetStringWidth() or 0) - 8
 		t.head:ClearAllPoints(); t.head:SetPoint("TOPLEFT", tx + 8, TY - 7); t.head:SetWidth(lw)
-		t.sub:ClearAllPoints(); t.sub:SetPoint("TOPLEFT", tx + 8, TY - 22); t.sub:SetWidth(lw)
 		t.head:SetText(on and x.head or "")
-		t.sub:SetText(on and x.sub or "")
+		t.sub:SetText("") -- the details are on the tile's hover
 		if t.head.SetAlpha then t.head:SetAlpha(dim and 0.55 or 1); t.value:SetAlpha(dim and 0.55 or 1); t.sub:SetAlpha(dim and 0.55 or 1) end
 		-- BEST as a tab on the tile's top edge, at its right corner, clear of the name and amount
 		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", tx + w - 36, TY + 5); t.tagBg:SetSize(28, 10)
@@ -1493,11 +1492,13 @@ function SUI.RecipePanel(r, n)
 			end
 		end
 		-- greyed when you haven't the Concentration for it, or it doesn't pay
-		tiles[#tiles + 1] = { head = "Conc " .. ci .. (pts and string.format(" %d pts", pts) or ""), value = money(cProfit),
+		tiles[#tiles + 1] = { head = ci .. (pts and string.format(" %d", pts) or " Conc"), value = money(cProfit),
 			raw = cProfit, sub = sub, best = conc, dim = short or not pays, tip = concBook }
+		-- the tile is one line now: what it adds (or what you have) heads its hover
+		if concBook and sub then table.insert(concBook, 1, { T.Color(short and "muted" or "fg", sub) }) end
 	end
 	if r.profit then
-		tiles[#tiles + 1] = { head = cProfit and "Without Conc" or "Profit", value = money(r.profit), raw = r.profit,
+		tiles[#tiles + 1] = { head = cProfit and "No Conc" or "Profit", value = money(r.profit), raw = r.profit,
 			sub = not cProfit and "no Concentration craft for this one" or nil, best = not conc, tip = plainBook }
 	end
 	if not tiles[1] then

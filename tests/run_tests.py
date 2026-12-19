@@ -1056,7 +1056,7 @@ check("crafting plan panel: Concentration gain per point is over the plain craft
 labels = list(pb.labels.values())
 chips = [plain(x) for x in pb.chips.values()]
 check("craft card: two tiles, with and without Concentration, one called out BEST, each hovering its statement",
-      len(labels) == 2 and plain(labels[0]).startswith("Conc") and labels[1] == "Without Conc" and pb.nbest == 1 and pb.tipped)
+      len(labels) == 2 and re.search(r" \d+$", labels[0]) is not None and labels[1] == "No Conc" and pb.nbest == 1 and pb.tipped)
 check("craft card: chips for what sells a day and how many you are able to craft",
       len(chips) == 2 and chips[0].endswith("sell a day") and chips[1].endswith("able to craft"))
 check("craft card: no big figures (the list shows profit and gold a day), and Queue with the amount asked", pb.nofigs
