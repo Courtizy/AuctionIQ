@@ -697,7 +697,8 @@ local function build()
 	SUI.concText = Wd.OneLine(Wd.Text(frame, GUT + 8, STRIP_Y - 6, 160, "LEFT", "GameFontHighlightSmall"))
 	SUI.stripFirst = stripLink(frame, function() setMode("first") end,
 		{ { "First crafts" }, { T.Color("muted", "Recipes that still give their first-craft knowledge point, and what each point costs.") } })
-	SUI.stripFirst:SetPoint("TOPRIGHT", -GUT - 8, STRIP_Y - 2)
+	-- from the list's edge, not the window's: Details widens the window to the right
+	SUI.stripFirst:SetPoint("TOPRIGHT", frame, "TOPLEFT", NW - GUT - 8, STRIP_Y - 2)
 	SUI.stripDot = Wd.Text(frame, 0, 0, 12, "CENTER", "GameFontDisableSmall")
 	SUI.stripDot:ClearAllPoints(); SUI.stripDot:SetPoint("RIGHT", SUI.stripFirst, "LEFT", 0, 0)
 	SUI.stripDot:SetText("·")
@@ -853,7 +854,8 @@ function SUI.BuildDetails()
 	details:EnableMouse(true) -- the list under it takes no clicks
 	details.bg = details:CreateTexture(nil, "BACKGROUND")
 	details.bg:SetAllPoints()
-	details.bg:SetColorTexture(0.059, 0.059, 0.059, 1)
+	-- the window's grey under it, as ElvUI lays out its windows: only the sections are dark
+	details.bg:SetColorTexture(0, 0, 0, 0)
 	local back = T.Button(details, "< Back", 64, 18)
 	back:SetPoint("TOPLEFT", 0, 0)
 	back:SetScript("OnClick", function() SUI.SetDetails(false) end)

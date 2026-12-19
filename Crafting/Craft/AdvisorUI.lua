@@ -1550,7 +1550,7 @@ function AUI.Details(n, scan)
 	if scanned and scanned.min then pr[#pr + 1] = { "Lowest listing", M(scanned.min),
 		tip = { { "Lowest listing" }, { mut("From your last AH scan, " .. (AuctionIQ.Scans.Age and AuctionIQ.Scans.Age(scanned.age) or "?") .. " old.") } } } end
 	local ch = mk and mk.change7
-	local pv = not ch and mut("No average price to compare against yet.")
+	local pv = not ch and mut("No average price yet.")
 		or ch >= 0.1 and T.Color("ok", string.format("%d%% above normal: a good time to sell.", math.floor(ch * 100 + 0.5)))
 		or ch <= -0.1 and T.Color("bad", string.format("%d%% below normal: crafting now locks in a low price.", math.floor(-ch * 100 + 0.5)))
 		or T.Color("fg", "About its normal price.")
