@@ -564,6 +564,7 @@ local function newCard(parent, width, height, onStep)
 	c.warnBg:SetColorTexture(0.22, 0.17, 0.06, 1)
 	c.warn = Wd.OneLine(Wd.Text(body, CARD_PAD + 7, WY - 3, IW - 14, "LEFT", "GameFontNormalSmall"))
 	c.warn:SetTextColor(0.95, 0.71, 0.23) -- amber whatever the theme colour, so it reads as a warning
+	c.warnHit = hit(CARD_PAD, WY, IW, 18) -- its hover: the craft-or-sell sums behind it
 	c.note = Wd.Text(c, CARD_PAD, -32, IW, "LEFT", "GameFontDisableSmall")
 	-- Queue (with - and + beside it), and Details under it
 	local function button(label, w, h, primary)
@@ -663,6 +664,8 @@ function SUI.DrawCard(c, d)
 		ch.hit:SetShown(x ~= nil and x.tip ~= nil)
 	end
 	-- a caution sign before the warning (the dialog alert icon: in every edition)
+	c.warnHit.tip = d.warnTip or false
+	c.warnHit:SetShown(d.warn ~= nil and d.warnTip ~= nil)
 	c.warn:SetText(d.warn and ("|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:13:13:0:0|t " .. d.warn) or "")
 	c.warnBg:SetShown(d.warn ~= nil)
 	c.note:SetText(n == 0 and (d.note or "") or "")
@@ -1447,7 +1450,7 @@ function SUI.Warning(r, conc)
 	end
 	local acc = conc and r.concAccounts or r.accounts
 	local cs = acc and AuctionIQ.CraftOrSell(acc)
-	if cs and cs.verdict == "sell" then return "Selling reagents +" .. M(math.abs(cs.gain)) .. " over crafting" end
+	if cs and cs.verdict == "sell" then return "Selling reagents +" .. M(math.abs(cs.gain)) .. " over crafting", AuctionIQ.CraftOrSellBook(acc) end
 	local save = r.bc and r.bc.save
 	if save and save > 0 then return "Buying on the AH " .. M(save) .. " under crafting" end
 	return nil
@@ -1474,8 +1477,8 @@ function SUI.RecipePanel(r, n)
 	local units = r.dailyUnits or r.soldPerDay
 	-- each craft's statement once: its tile hovers it
 	local cAcc = r.concAccounts or r.altConcAccounts
-	local concBook = cAcc and AuctionIQ.CraftBook(cAcc, "With Concentration") or nil
-	local plainBook = r.accounts and AuctionIQ.CraftBook(r.accounts, "Without Concentration") or nil
+	local concBook = cAcc and AuctionIQ.CraftBook(cAcc, "With Concentration", true) or nil
+	local plainBook = r.accounts and AuctionIQ.CraftBook(r.accounts, "Without Concentration", true) or nil
 	local ci = AuctionIQ.Window.ConcIcon(12)
 	local tiles = {}
 	if cProfit then
@@ -1535,8 +1538,9 @@ function SUI.RecipePanel(r, n)
 			off = not ok and (why:sub(1, 1):upper() .. why:sub(2) .. ".") or nil,
 			run = function() return SUI.QueueSelected(withConc, n, r) end }
 	end
+	local warn, warnTip = SUI.Warning(r, conc)
 	return { title = r.name or "?", item = (conc and r.concItem) or r.item or false, n = n, recipeID = r.recipeID,
-		tiles = tiles, chips = chips, warn = SUI.Warning(r, conc), act = act,
+		tiles = tiles, chips = chips, warn = warn, warnTip = warnTip, act = act,
 		actions = { act(conc), { label = "Details", tip = "Break-even, a price check, whether it will sell and what drives the cost.",
 			run = function() return SUI.SetDetails(true) end } } }
 end

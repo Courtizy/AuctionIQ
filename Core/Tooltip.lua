@@ -171,7 +171,7 @@ end
 
 --- A scanned craft as a statement at today's prices: revenue, reagents (at what they cost you now),
 --- Resourcefulness, profit, then craft or sell. For the Scan tab's profit hovers.
-function AuctionIQ.CraftBook(acc, title)
+function AuctionIQ.CraftBook(acc, title, noSell)
 	local B, M = AuctionIQ.Window.Book, AuctionIQ.FormatMoney
 	local _, rcost = AuctionIQ.ReagentBook(acc)
 	local out = { B.Head(title or "Revenue", "per craft") }
@@ -183,7 +183,8 @@ function AuctionIQ.CraftBook(acc, title)
 	local profit = (acc.sales or 0) + (acc.mcGold or 0) + (acc.resGold or 0) - rcost
 	out[#out + 1] = B.Total("Profit", profit)
 	if acc.profit and math.abs(profit - acc.profit) >= 100 then out[#out + 1] = B.Sub("at the scan", M(acc.profit)) end
-	for _, l in ipairs(AuctionIQ.CraftOrSellBook(acc)) do out[#out + 1] = l end
+	-- noSell: the craft card shows craft-or-sell on its warning instead
+	if not noSell then for _, l in ipairs(AuctionIQ.CraftOrSellBook(acc)) do out[#out + 1] = l end end
 	return out, profit
 end
 
