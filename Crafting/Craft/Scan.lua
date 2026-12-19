@@ -153,6 +153,9 @@ function Sc.Live(r)
 	end
 	local cp, cc = live(r.concAccounts)
 	if cp then v.concProfit, v.concCost = cp, cc end
+	-- the Concentration craft that didn't pay when scanned: today's prices too, as the card shows it
+	local ap = live(r.altConcAccounts)
+	if ap then v.altConcProfit = ap end
 	local avg = r.avgConcentration or r.concentration
 	local gpp = Sc.GainPerPoint(r)
 	if gpp and avg and avg > 0 then
@@ -209,6 +212,11 @@ local function summary(result)
 		gainPerPoint = c and c.gain and c.gain.perPoint, concGain = c and c.gain and c.gain.gain,
 		breakEven = b and b.breakEven and b.breakEven.price, cushion = b and b.breakEven and b.breakEven.cushion,
 		concBreakEven = c and c.breakEven and c.breakEven.price,
+		-- a Concentration craft that doesn't pay (no bestConc): kept so the card can show it beside
+		-- the plain craft, greyed, rather than leave it out
+		altConcProfit = not c and result.anyConc and result.anyConc.profit or nil,
+		altConcentration = not c and result.anyConc and result.anyConc.concentration or nil,
+		altConcAccounts = not c and accounts(result, result.anyConc) or nil,
 		-- priced with a reagent you craft: not used to price other crafts, so costs never loop
 		viaCraft = result.model and result.model.viaCraft or nil,
 		soldPerDay = AuctionIQ.Advisor.SoldPerDay(item),

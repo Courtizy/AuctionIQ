@@ -233,6 +233,24 @@ function Dm.Text(e)
 	return text .. Dm.RangeText(e)
 end
 
+--- The estimate as a short hover: the rate, its likely range, then what it rests on, one figure a
+--- line ({ label, value } pairs for Window.Tooltip).
+function Dm.Lines(e)
+	if not e or e.source == "none" then
+		return { { "Sells a day", "-", "muted", "accent" }, { AuctionIQ.Theme.Color("muted", "No sales of yours and no region figure.") } }
+	end
+	local out = { { "Sells a day", rate(e.units), "fg", "accent" } }
+	if e.low and e.high then out[#out + 1] = { "  Likely", rate(e.low) .. " to " .. rate(e.high), "muted" } end
+	if e.listed > 0 then
+		out[#out + 1] = { "  Your sales", string.format("%d in %d day%s", e.sold, e.listed, e.listed == 1 and "" or "s"), "muted" }
+	end
+	if e.region then
+		out[#out + 1] = { "  Region", rate(e.region) .. (e.capped and (" (capped at " .. rate(e.cap) .. ")") or ""), "muted" }
+	end
+	if e.thin then out[#out + 1] = { AuctionIQ.Theme.Color("muted", "Few days of your own sales to go on.") } end
+	return out
+end
+
 --- "; likely 0.9 to 2.1 a day (80%)", with "few days to go on" when the record is thin. "" with no range.
 function Dm.RangeText(e)
 	if not (e and e.low and e.high) then return "" end

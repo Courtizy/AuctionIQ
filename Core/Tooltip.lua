@@ -171,7 +171,7 @@ end
 
 --- A scanned craft as a statement at today's prices: revenue, reagents (at what they cost you now),
 --- Resourcefulness, profit, then craft or sell. For the Scan tab's profit hovers.
-function AuctionIQ.CraftBook(acc, title)
+function AuctionIQ.CraftBook(acc, title, noSell)
 	local B, M = AuctionIQ.Window.Book, AuctionIQ.FormatMoney
 	local _, rcost = AuctionIQ.ReagentBook(acc)
 	local out = { B.Head(title or "Revenue", "per craft") }
@@ -183,7 +183,8 @@ function AuctionIQ.CraftBook(acc, title)
 	local profit = (acc.sales or 0) + (acc.mcGold or 0) + (acc.resGold or 0) - rcost
 	out[#out + 1] = B.Total("Profit", profit)
 	if acc.profit and math.abs(profit - acc.profit) >= 100 then out[#out + 1] = B.Sub("at the scan", M(acc.profit)) end
-	for _, l in ipairs(AuctionIQ.CraftOrSellBook(acc)) do out[#out + 1] = l end
+	-- noSell: the craft card shows craft-or-sell on its warning instead
+	if not noSell then for _, l in ipairs(AuctionIQ.CraftOrSellBook(acc)) do out[#out + 1] = l end end
 	return out, profit
 end
 
@@ -210,11 +211,16 @@ local function reagentShort(rg)
 	return string.format("%s%s \195\151%g", name, q, math.floor((rg.n or 0) * 10 + 0.5) / 10)
 end
 
+-- The item tooltip's gold: the game's own g s c (with the coin icons), + on gains when signed.
+local function coins(c, signed)
+	return ((signed and (c or 0) >= 0) and "+" or "") .. AuctionIQ.FormatMoney(c or 0)
+end
+
 --- Shift's breakdown of the newest scan's craft of an item, under the short form: break-even, each
 --- reagent at what it costs, what Concentration adds, and what Multicraft and Resourcefulness give
 --- back (shown off the cost, so negative). Adds nothing when the item isn't a scanned craft.
 local function breakdownLines(lines, row, acc)
-	local S = AuctionIQ.ShortMoney
+	local S = coins
 	if not (row and acc) then return end
 	local out = {}
 	local isConc = acc == row.concAccounts
@@ -241,7 +247,7 @@ end
 --- Concentration), and how it posts. One warning only when selling the reagents you hold beats
 --- crafting. Shift adds the breakdown (TooltipBreakdown).
 function AuctionIQ.TooltipShort(link, full)
-	local T, m = AuctionIQ.Theme, AuctionIQ.ShortMoney
+	local T, m = AuctionIQ.Theme, coins
 	local id = itemID(link)
 	if AuctionIQ.Unsellable(id) then
 		return { { "AuctionIQ", T.Color("muted", "bound: can't go on the AH"), nil, "accent" } }
@@ -271,7 +277,7 @@ function AuctionIQ.TooltipShort(link, full)
 		table.insert(lines, { "TSM crafting cost", m(cost), nil, "muted" })
 		if ev then
 			local profit = ev - cost
-			table.insert(lines, { "Profit", m(profit, true) .. mark, profit >= 0 and "ok" or "bad", "muted" })
+			table.insert(lines, { "Profit each", m(profit, true) .. mark, profit >= 0 and "ok" or "bad", "muted" })
 		end
 	elseif acc and acc.profit then
 		-- TSM hasn't priced this craft (it hasn't seen the recipe): the newest scan's profit a craft
@@ -281,14 +287,6 @@ function AuctionIQ.TooltipShort(link, full)
 	local cs = acc and AuctionIQ.CraftOrSell(acc)
 	if cs and cs.verdict == "sell" then
 		table.insert(lines, { "Selling your reagents beats crafting by", m(math.abs(cs.gain)), "bad", "gold" })
-	end
-	-- how it posts, once TSM's groups are read (login's warm-up reads them a few seconds in)
-	if warm and G and id and G.Path(id) then
-		local ok, p = pcall(G.Prices, id)
-		if ok and p then
-			table.insert(lines, { "Posting, " .. (p.op or "?"), (p.post and p.normal) and (m(p.min or 0) .. " \226\128\147 " .. m(p.max or p.normal))
-				or T.Color("muted", "doesn't post"), nil, "muted" })
-		end
 	end
 	-- Shift: the same lines, then the scan's breakdown of the craft
 	if full then breakdownLines(lines, row, acc) end

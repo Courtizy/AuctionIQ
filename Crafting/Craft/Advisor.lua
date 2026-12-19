@@ -221,6 +221,17 @@ local function operation(model, picks, concentrate, fin)
 end
 A.Operation = operation
 
+-- The craft with Concentration. The game gives no answer for it while you have less Concentration
+-- than it costs (seen on Midnight), but its plain answer still carries what Concentration would cost
+-- (the craft window shows that number), so fall back to that: the craft can still be priced and shown.
+local function concOperation(model, picks, fin)
+	local opc = operation(model, picks, true, fin)
+	if opc then return opc end
+	local op = operation(model, picks, false, fin)
+	return op and op.concentrationCost and op.concentrationCost > 0 and op or nil
+end
+A.ConcOperation = concOperation
+
 
 local function lowest(qual)
 	local picks = {}
@@ -634,13 +645,13 @@ local function build(model, delta, fin, live)
 			end
 			f = g
 			if live then
-				local opc = operation(model, f.picks, true, fin)
+				local opc = concOperation(model, f.picks, fin)
 				cc, cq = opc and opc.concentrationCost or 0, q + 1
 			else
 				cc = St().ConcentrationCost(model.craftingDataID, model.difficulty, f.skill, s.concReduce)
 				if not cc then
 					-- no curve for this recipe: fall back to what the game charges at these reagents now
-					local opc = operation(model, f.picks, true, fin)
+					local opc = concOperation(model, f.picks, fin)
 					cc = opc and opc.concentrationCost
 				end
 				cq = q + 1
@@ -837,7 +848,8 @@ local function pickBest(rows)
 	-- only Concentration reaches the quality asked (an order), and it loses gold: still reachable,
 	-- shown at its loss rather than as "can't reach"
 	if not best and not bestConc then bestConc = anyConc end
-	return best, bestConc
+	-- anyConc: the best Concentration craft even when it doesn't pay, so it can still be shown
+	return best, bestConc, anyConc
 end
 A.PickBest = pickBest
 
@@ -873,11 +885,11 @@ function A.Evaluate(model, opts)
 		end)
 		rows = keep
 	end
-	local best, bestConc = pickBest(rows)
+	local best, bestConc, anyConc = pickBest(rows)
 	if best then best.recommended = true end
 	if bestConc then bestConc.bestConcentration = true end
 	local result = { recipeID = model.recipeID, name = model.name, rows = rows, qual = model.qual, fixed = model.fixed,
-		made = model.made, best = best, bestConc = bestConc, model = model, sim = delta, order = model.order,
+		made = model.made, best = best, bestConc = bestConc, anyConc = not bestConc and anyConc or nil, model = model, sim = delta, order = model.order,
 		finishingPicks = { plain = finPlain, conc = finConc } }
 	-- the decision numbers: break-even sale price, and what Concentration adds over the plain craft
 	-- (opts.lean leaves them out: the knowledge point planner only reads the best rows' profit)
@@ -1151,7 +1163,7 @@ function A.HeldConcRow(result)
 	if not op then return nil end
 	local q = A.QualityAt(model, skillOf(op))
 	if q >= model.maxQ then return nil end
-	local opc = operation(model, picks, true, {})
+	local opc = concOperation(model, picks, {})
 	local cc = opc and opc.concentrationCost
 	if not cc or cc <= 0 then return nil end
 	local c = cost(model, picks)
