@@ -520,21 +520,19 @@ local function newCard(parent, width, height, onStep)
 		t.edges = {}
 		for e = 1, 4 do
 			local tex = body:CreateTexture(nil, "ARTWORK")
-			tex:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1)
+			T.AccentTexture(tex) -- follows the theme colour when ElvUI or ToxiUI changes it
 			tex:Hide()
 			t.edges[e] = tex
 		end
 		t.wash = body:CreateTexture(nil, "BORDER")
-		t.wash:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.08)
 		t.head = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontDisableSmall"))
 		t.value = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontHighlight"))
 		T.TitleFont(t.value, 13, "bold")
 		t.sub = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontDisableSmall"))
 		t.tagBg = body:CreateTexture(nil, "ARTWORK")
-		t.tagBg:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1)
+		T.AccentTexture(t.tagBg)
 		t.tag = Wd.Text(body, 0, 0, 30, "CENTER", "GameFontNormalSmall")
 		T.TitleFont(t.tag, 8, "bold")
-		t.tag:SetTextColor(0.02, 0.07, 0.1)
 		t.tag:SetText("BEST")
 		t.hit = hit(0, TY, 10, TH)
 		c.tiles[k] = t
@@ -624,6 +622,12 @@ function SUI.DrawCard(c, d)
 			edge:SetShown(best)
 		end
 		t.wash:ClearAllPoints(); t.wash:SetPoint("TOPLEFT", tx, TY); t.wash:SetSize(w, TH); t.wash:SetShown(best)
+		if best then
+			-- in today's theme colour, and BEST in the text colour that reads on it (as Primary buttons do)
+			t.wash:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.08)
+			local on = T.OnAccent(T.accent)
+			t.tag:SetTextColor(on[1], on[2], on[3])
+		end
 		for i, fs in ipairs({ t.head, t.value, t.sub }) do
 			fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", tx + 8, TY - ({ 5, 17, 31 })[i]); fs:SetWidth(w - 16)
 		end
@@ -1437,7 +1441,8 @@ function SUI.RecipePanel(r, n)
 		local pts = r.avgConcentration or r.concentration
 		local diff = r.profit and (r.concProfit - r.profit)
 		local sub = diff and (diff > 0 and ("+" .. S(diff) .. " more") or (S(-diff) .. " less")) or "Concentration only"
-		if r.gainPerPoint and diff and diff > 0 then sub = sub .. " · " .. S(r.gainPerPoint) .. " a point" end
+		-- what a point is worth: over the plain craft, or over not crafting when there's only this one
+		if r.gainPerPoint and (not diff or diff > 0) then sub = sub .. " · " .. S(r.gainPerPoint) .. " a point" end
 		tiles[#tiles + 1] = { head = "With " .. ci .. (pts and string.format(" %d pts", pts) or ""), value = money(r.concProfit),
 			sub = sub, best = conc, tip = concBook }
 	end

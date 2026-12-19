@@ -6,7 +6,7 @@
 
 **Craft**
 - **Every recipe ranked by profit**: a narrow window beside the profession window, with Concentration and links to Work orders and First crafts on top, then each recipe's best profit in full gold, silver and copper (Concentration marked when it pays more) and how many you can make, for the expansion the profession window has open. Crafts that lose money are dimmed
-- **A slim craft card under the list**: profit with and without Concentration, what a point adds, sales a day, how many you can make, and Queue with a week of sales as the amount. One warning shows only when it should change the call: a scan over 12 hours old, selling your reagents beats crafting, or buying one beats making it
+- **A slim craft card under the list**: the recipe's name, then with and without Concentration side by side, the better one outlined and tagged BEST (hover either for its statement), what sells a day and how many you're able to craft, and Queue with a week of sales as the amount. One warning shows only when it should change the call: a scan over 12 hours old, selling your reagents beats crafting, or buying one beats making it
 - **A short tooltip on TSM's numbers**: what it sells for after the AH cut, TSM's crafting cost, the profit between them and how it posts, in short gold. Hold Shift to add the breakdown: break-even, each reagent, what Concentration adds and what Multicraft and Resourcefulness give back
 - **Work orders worth taking**: commission, rewards and knowledge points against what the reagents cost you
 - **Specialization presets and a tree calculator**: a build for each thing a profession sells (Light or Void potions, Flasks, Disenchanting...), tested against your own prices, and nodes you can click to try points of your own
