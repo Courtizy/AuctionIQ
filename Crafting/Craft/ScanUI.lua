@@ -537,7 +537,7 @@ local function newCard(parent, width, height, onStep)
 		t.value = Wd.OneLine(Wd.Text(body, 0, 0, 100, "RIGHT", "GameFontHighlight"))
 		T.TitleFont(t.value, 13, "bold")
 		t.sub = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontDisableSmall"))
-		t.tagBg = body:CreateTexture(nil, "ARTWORK")
+		t.tagBg = body:CreateTexture(nil, "ARTWORK", nil, 2) -- over the tile's edge it sits on
 		T.AccentTexture(t.tagBg)
 		t.tag = Wd.Text(body, 0, 0, 30, "CENTER", "GameFontNormalSmall")
 		T.TitleFont(t.tag, 8, "bold")
@@ -647,10 +647,9 @@ function SUI.DrawCard(c, d)
 		t.head:SetText(on and x.head or "")
 		t.sub:SetText(on and x.sub or "")
 		if t.head.SetAlpha then t.head:SetAlpha(dim and 0.55 or 1); t.value:SetAlpha(dim and 0.55 or 1); t.sub:SetAlpha(dim and 0.55 or 1) end
-		-- BEST right after the name (the amount has the right side)
-		local hx = tx + 8 + math.min(lw - 34, math.ceil(t.head:GetStringWidth() or 0)) + 6
-		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", hx, TY - 7); t.tagBg:SetSize(28, 10)
-		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", hx - 1, TY - 7); t.tag:SetWidth(30)
+		-- BEST as a tab on the tile's top edge, at its right corner, clear of the name and amount
+		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", tx + w - 36, TY + 5); t.tagBg:SetSize(28, 10)
+		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", tx + w - 37, TY + 5); t.tag:SetWidth(30)
 		t.tagBg:SetShown(best); t.tag:SetShown(best)
 		t.hit:ClearAllPoints(); t.hit:SetPoint("TOPLEFT", tx, TY); t.hit:SetSize(w, TH)
 		t.hit.tip = on and x.tip or false
@@ -1480,11 +1479,12 @@ function SUI.RecipePanel(r, n)
 	local ci = AuctionIQ.Window.ConcIcon(12)
 	local tiles = {}
 	if cProfit then
-		local pts = pays and (r.avgConcentration or r.concentration) or r.altConcentration
+		-- short: what it needs (the next line says what you have); else the average it costs
+		local pts = short and need or pays and (r.avgConcentration or r.concentration) or r.altConcentration
 		local diff = r.profit and (cProfit - r.profit)
 		local sub
 		if short then
-			sub = string.format("need %d, have %d", need, have)
+			sub = string.format("you have %d", have)
 		else
 			sub = diff and (diff > 0 and ("+" .. S(diff) .. " more") or (S(-diff) .. " less")) or "Concentration only"
 			-- what a point is worth: over the plain craft, or over not crafting when there's only this one
@@ -1498,7 +1498,7 @@ function SUI.RecipePanel(r, n)
 	end
 	if r.profit then
 		tiles[#tiles + 1] = { head = cProfit and "Without Conc" or "Profit", value = money(r.profit), raw = r.profit,
-			sub = cProfit and "no Concentration" or "no Concentration craft for this one", best = not conc, tip = plainBook }
+			sub = not cProfit and "no Concentration craft for this one" or nil, best = not conc, tip = plainBook }
 	end
 	if not tiles[1] then
 		-- nothing to price (a salvage or recycle recipe, or one the scan couldn't price): say so
