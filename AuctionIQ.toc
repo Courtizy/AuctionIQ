@@ -70,6 +70,7 @@ Crafting\Craft\AdvisorUI.lua
 Crafting\Queue\Queue.lua
 Crafting\Queue\QueueUI.lua
 Crafting\Craft\ScanUI.lua
+Crafting\Craft\ListTags.lua
 Accounting\Log.lua
 Core\Views.lua
 Crafting\Craft\Paths.lua

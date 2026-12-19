@@ -81,3 +81,19 @@ Also in this change:
 Needs a live check: claim and craft a few work orders, then `/aiq perf`. The craft window redraw's
 worst should be under 16 ms, and "orders: work out (background)" should show the catch-up in small
 frames.
+
+## Slimmer craft list and card (2026-12-19)
+
+The Recipes list keeps one view (Profit, Gold/day, Make, ranked by gold a day), so a row no longer
+works out which of the best pick's reagents you hold (the Have column's `Scan.Needs` per row). The
+side card is the slim card for every recipe, with no live quality table. The profession scan itself
+is unchanged; building on TSM's crafting cost comes next.
+
+| Harness workload | Metric | Before (`e562853`) | After (this PR) |
+|---|---|---:|---:|
+| Crafting window, 100 rows, redraw after a bag change (sliced) | total | 30.6–33.7 ms | 22.8–24.4 ms |
+| | frames | 7.7–8 | 6 |
+| | worst frame | 4.8–5.1 ms | 4.7–5.1 ms |
+
+New `/aiq perf` line: "profession: list tags", the profit tags on the game's recipe list, redrawn
+after each of the list's updates (only the rows showing, a table lookup each).
