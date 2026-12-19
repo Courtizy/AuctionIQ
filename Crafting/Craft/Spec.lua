@@ -1,5 +1,5 @@
 -- Specialization trees: reads the ranks you have, works out what each node gives a recipe (from the
--- node data in Professions/AuctionIQ_<Profession>/Spec.lua, built from Blizzard's game tables), and the stats a different set of ranks would give.
+-- node data in Professions/AuctionIQ_<Profession>/Spec.lua, built from Blizzard's game tables), and the stats your ranks give each recipe.
 local _, AuctionIQ = ...
 
 local S = {}
@@ -48,8 +48,8 @@ local function nodeName(configID, nodeID)
 	return def and (def.overrideName or def.name), info
 end
 
---- Reads the open profession's tree into a plain table we can save and simulate on:
---- { unspent, nodes = { [nodeID] = { name, rank, max, parent, available, perks = { [perkID] = threshold } } } }
+--- Reads the open profession's tree into a plain table we can save:
+--- { unspent, nodes = { [nodeID] = { name, rank, max, available, perks = { [perkID] = threshold } } } }
 --- rank is -1 for a node not yet unlocked, 0 for unlocked with no points, up to max.
 function S.Read(professionID)
 	local data = S.Data(professionID)
@@ -77,45 +77,7 @@ function S.Read(professionID)
 			tree.nodes[n.nodeID].perks[perkID] = ok and threshold or n.unlock or 0
 		end
 	end
-	-- parents, so a plan unlocks a node only after the one above it; and the trees' layout as the game
-	-- draws them (each tab its own tree: position, icon, links), for the Paths tab
-	tree.tabs, tree.layout = {}, {}
-	if C_ProfSpecs.GetSpecTabIDsForSkillLine then
-		local function walk(pathID, parent, tab, guard)
-			if guard > 20 then return end
-			if tree.nodes[pathID] then tree.nodes[pathID].parent = parent end
-			local name, info = nodeName(configID, pathID)
-			local icon
-			if info and info.entryIDs and info.entryIDs[1] then
-				local entry = C_Traits.GetEntryInfo(configID, info.entryIDs[1])
-				local def = entry and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
-				icon = def and (def.overrideIcon or (def.spellID and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(def.spellID)))
-			end
-			local n = tree.nodes[pathID]
-			tree.layout[pathID] = { x = info and info.posX or 0, y = info and info.posY or 0, icon = icon, parent = parent,
-				name = (n and n.name) or name or ("Node " .. pathID), tab = tab.id,
-				rank = n and n.rank or (info and info.activeRank and info.activeRank - 1) or -1,
-				max = n and n.max or (info and info.maxRanks and math.max(0, info.maxRanks - 1)) or 0 }
-			table.insert(tab.nodes, pathID)
-			for _, child in ipairs(C_ProfSpecs.GetChildrenForPath(pathID) or {}) do walk(child, pathID, tab, guard + 1) end
-		end
-		for _, tabID in ipairs(C_ProfSpecs.GetSpecTabIDsForSkillLine(professionID) or {}) do
-			local ok, ti = pcall(C_ProfSpecs.GetTabInfo or function() end, tabID)
-			local tab = { id = tabID, name = ok and ti and ti.name or nil, nodes = {} }
-			local root = C_ProfSpecs.GetRootPathForTab(tabID)
-			if root then walk(root, nil, tab, 0) end
-			tab.name = tab.name or (tree.layout[root or 0] and tree.layout[root].name) or ("Tab " .. tabID)
-			table.insert(tree.tabs, tab)
-		end
-	end
 	return tree
-end
-
---- Ranks as { [nodeID] = rank } from a tree.
-function S.Ranks(tree)
-	local r = {}
-	for id, n in pairs(tree and tree.nodes or {}) do r[id] = n.rank end
-	return r
 end
 
 --- What the tree gives one recipe at these ranks: skill and stat ratings plus perk extras.
@@ -171,83 +133,7 @@ function S.CurrentStats(professionID, tree, recipeID)
 	return s
 end
 
---- Change in a recipe's stats if the tree had these ranks instead of the current ones.
-function S.Delta(professionID, tree, ranks, recipeID)
-	local now = S.CurrentStats(professionID, tree, recipeID)
-	local sim = S.RecipeStats(professionID, tree, ranks, recipeID)
-	return AuctionIQ.Stats.Diff(sim, now)
-end
-
--- Which recipes each node touches, worked out once per profession's data: the data never changes,
--- and the goal picker and planner ask for every node in turn (a full pass over the recipes each).
-local nodeIndex = setmetatable({}, { __mode = "k" })
-local NONE = {}
-
---- Recipes a node touches: { [recipeID] = true }. Shared, so read it, don't change it.
-function S.NodeRecipes(professionID, nodeID)
-	local data = S.Data(professionID)
-	if not data then return NONE end
-	local index = nodeIndex[data]
-	if not index then
-		index = {}
-		for recipeID, perks in pairs(data.recipes) do
-			for _, perkID in ipairs(perks) do
-				local n = data.nodes[perkID]
-				if n then
-					index[n.nodeID] = index[n.nodeID] or {}
-					index[n.nodeID][recipeID] = true
-				end
-			end
-		end
-		nodeIndex[data] = index
-	end
-	return index[nodeID] or NONE
-end
-
---- What a node's perks give, as short text ("+30 Multicraft", "+5% Ingenuity refund").
-function S.PerkText(professionID, perkID)
-	local data = S.Data(professionID)
-	local n = data and data.nodes[perkID]
-	local parts = {}
-	local LABEL = { skill = "skill", multicraft = "Multicraft", resourcefulness = "Resourcefulness", ingenuity = "Ingenuity",
-		craftingspeed = "% crafting speed", additionalitemscraftedwithmulticraft = "% more Multicraft items",
-		reagentssavedfromresourcefulness = "% more saved by Resourcefulness", ingenuityrefundincrease = "% more Ingenuity refund",
-		reduceconcentrationcost = "% less Concentration", unlockreagentslot = " reagent slot unlocked" }
-	for stat, amount in pairs(n and n.stats or {}) do
-		local label = LABEL[stat] or stat
-		if label:sub(1, 1) == "%" or label:sub(1, 1) == " " then
-			table.insert(parts, "+" .. amount .. label)
-		else
-			table.insert(parts, "+" .. amount .. " " .. label)
-		end
-	end
-	table.sort(parts)
-	if #parts == 0 and n and n.text then return n.text end
-	return table.concat(parts, ", ")
-end
-
---- A gathering stat (Disenchanting skill) at these ranks, from the nodes under the given paths:
---- a path counts its stat per point, a perk once it's unlocked.
-function S.GatherStat(professionID, tree, ranks, paths, stat)
-	local data = S.Data(professionID)
-	local total = 0
-	if not data or not tree then return 0 end
-	for perkID, n in pairs(data.nodes) do
-		local amount = n.stats and n.stats[stat]
-		local node = tree.nodes[n.nodeID]
-		if amount and paths[n.nodeID] and node then
-			local rank = ranks[n.nodeID] or node.rank or -1
-			if n.base then
-				total = total + amount * math.max(0, rank)
-			elseif rank >= 0 and rank >= (node.perks[perkID] or n.unlock or 0) then
-				total = total + amount
-			end
-		end
-	end
-	return total
-end
-
---- Saves the tree with the character's profession, so plans work later and for alts.
+--- Saves the tree with the character's profession, so its stats are known later and for alts.
 function S.Record(professionID)
 	local tree = S.Read(professionID)
 	if not tree then return nil end

@@ -73,6 +73,5 @@ Crafting\Craft\ScanUI.lua
 Accounting\Log.lua
 Core\Views.lua
 Crafting\Craft\Paths.lua
-Crafting\Craft\SpecOverlay.lua
 Accounting\Statements.lua
 Accounting\Performance.lua

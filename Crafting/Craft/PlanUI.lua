@@ -1,7 +1,6 @@
--- Operations, Craft, Specialization > Weekly: the weekly knowledge checklist for every character and profession,
+-- Operations, Craft, Weekly knowledge: the weekly knowledge checklist for every character and profession,
 -- what's coming up, best crafts and Concentration, and buttons for the crafting windows (the
--- advisor stays docked to the profession window). Paths, beside it, plans the knowledge trees. It sits right of
--- Research's nav, 724 wide.
+-- advisor stays docked to the profession window). It sits right of the Craft nav, 724 wide.
 local _, AuctionIQ = ...
 
 local PUI = {}
@@ -63,7 +62,6 @@ function PUI.Build(p, fs, panel)
 	-- the crafting windows
 	local x = 0
 	for _, b in ipairs({ { "Scan recipes", function() AuctionIQ.ScanUI.Toggle() end, "Rank every recipe of the open profession" },
-		{ "Back to Specialization", function() AuctionIQ.UI.Go("operations", "paths") end, "The specialization tree and its plans" },
 		{ "Queue and shopping", function() AuctionIQ.QueueUI.Toggle() end, "The craft queue and what to buy for it" },
 		{ "Results", function() AuctionIQ.LogUI.Open() end, "What your crafts really gave, in Performance" },
 		{ "Advisor on/off", function() AuctionIQ.AdvisorUI.ToggleSetting() end, "The advisor docked to the profession window" } }) do
@@ -111,44 +109,8 @@ function PUI.Refresh()
 	return rows
 end
 
--- Plan payoff: each saved knowledge plan (made in Paths), recipe by recipe, now against planned
-local function q(x, share)
-	if share then return string.format("%d%%", math.floor(share * 100 + 0.5)) end
-	return x and ("Q" .. x) or "-"
-end
-
-local function planRows(ctx)
-	local T, LUI = AuctionIQ.Theme, AuctionIQ.LedgerUI
-	local out, notes = {}, {}
-	for _, sum in pairs(AuctionIQ.db.plans or {}) do
-		local gain = (sum.final or 0) - (sum.start or 0)
-		table.insert(notes, string.format("%s %s (%s, %d points): %s to %s a day", sum.char or "?", sum.profName or "?", sum.label or "?",
-			sum.budget or 0, AuctionIQ.FormatMoney(sum.start or 0), AuctionIQ.FormatMoney(sum.final or 0)) .. T.Color(gain >= 0 and "ok" or "bad", string.format(" (%s%s)", gain >= 0 and "+" or "", AuctionIQ.FormatMoney(gain))))
-		for _, r in ipairs(sum.rows or {}) do
-			if ctx.keepName(r.name) then
-				local dDay = (r.toDay or 0) - (r.fromDay or 0)
-				local qual = q(r.fromQ, r.fromShare) .. " > " .. q(r.toQ, r.toShare)
-				if (r.toQ or 0) > (r.fromQ or 0) then qual = T.Color("ok", qual) end
-				table.insert(out, { id = r.id, cells = { r.name or "?", sum.profName or "?", qual, r.fromProfit and LUI.Signed(r.fromProfit) or "-",
-					r.toProfit and LUI.Signed(r.toProfit) or "-", AuctionIQ.FormatMoney(r.fromDay or 0), AuctionIQ.FormatMoney(r.toDay or 0),
-					T.Color(dDay > 0 and "ok" or dDay < 0 and "bad" or "muted", (dDay > 0 and "+" or "") .. AuctionIQ.FormatMoney(dDay)) },
-					sort = { r.name or "", sum.profName or "", (r.toQ or 0) - (r.fromQ or 0), r.fromProfit or 0, r.toProfit or 0, r.fromDay or 0, r.toDay or 0, dDay } })
-			end
-		end
-	end
-	if not notes[1] then
-		return out, T.Color("muted", "No plans yet. Open a profession, then Paths, and plan for what you sell: it shows up here, current against planned.")
-	end
-	table.sort(notes)
-	return out, table.concat(notes, "   ") .. T.Color("muted", "   Estimated from your scans. Spend points in the game's Specializations panel.")
-end
-
--- Operations, Professions: Knowledge and Paths beside the nav, and each plan's payoff (Core/Views.lua
--- puts them in the nav, after Compare crafts)
+-- Operations, Craft: the weekly knowledge checklist beside the nav (Core/Views.lua puts it in the
+-- nav, after Compare crafts)
 AuctionIQ.LedgerUI.Register("operations", {
 	professions = { label = "Weekly knowledge", page = "plan", noTime = true, cols = {} },
-	paths = { label = "Specialization", page = "paths", noTime = true, cols = {} },
-	plans = { label = "Plan payoff by recipe", sort = 8, noTime = true, rows = planRows, cols = { { "Recipe", 0, 196 }, { "Profession", 200, 84 },
-		{ "Quality", 288, 64 }, { "Profit now", 356, 80 }, { "Planned", 440, 80 }, { "A day now", 524, 64 }, { "Planned", 592, 64 },
-		{ "Change", 660, 64 } } },
 }, {})

@@ -9,7 +9,6 @@
 - **A slim craft card under the list**: the recipe's name, then with and without Concentration side by side, the better one outlined and tagged BEST (hover either for its statement), what sells a day and how many you're able to craft, and Queue with a week of sales as the amount. One warning shows only when it should change the call: a scan over 12 hours old, selling your reagents beats crafting, or buying one beats making it
 - **A short tooltip on TSM's numbers**: what it sells for after the AH cut, TSM's crafting cost, the profit between them and how it posts, in short gold. Hold Shift to add the breakdown: break-even, each reagent, what Concentration adds and what Multicraft and Resourcefulness give back
 - **Work orders worth taking**: commission, rewards and knowledge points against what the reagents cost you
-- **Specialization presets and a tree calculator**: a build for each thing a profession sells (Light or Void potions, Flasks, Disenchanting...), tested against your own prices, and nodes you can click to try points of your own
 
 **Queue**
 - **A craft queue and shopping list** for every character, with stock targets that cover a week of sales
@@ -33,12 +32,12 @@
 | | The question it answers | Inside |
 |---|---|---|
 | <img src="../Media/readme/Tab-Dashboard.png" width="28" height="28" alt=""> **Overview** | What should I do next? | The gold trend, then gold, stock value and net worth, what changed the gold, and the Next moves that matter most |
-| <img src="../Media/readme/Tab-Operations.png" width="28" height="28" alt=""> **Crafting** | What should I craft, and how many? | Craft (Compare crafts, Specialization), Queue (queue, shopping, restock) |
+| <img src="../Media/readme/Tab-Operations.png" width="28" height="28" alt=""> **Crafting** | What should I craft, and how many? | Craft (Compare crafts, Weekly knowledge), Queue (queue, shopping, restock) |
 | <img src="../Media/readme/Tab-Accounting.png" width="28" height="28" alt=""> **Accounting** | What happened, and what should I learn from it? | Statements (P&L, balance, cash flow, performance), Ledger, Markets (trends, risk, capital, ready to post) |
 
 ## Requirements
 
-- **World of Warcraft Retail** (Midnight). Recipe ranking works for any expansion the profession window has open; specialization presets and the tree calculator cover the eight Midnight crafting professions.
+- **World of Warcraft Retail** (Midnight). Recipe ranking works for any expansion the profession window has open.
 - **[TradeSkillMaster](https://www.curseforge.com/wow/addons/tradeskill-master)**. AuctionIQ loads without it, but prices, sales history and the ledger all come from TSM, so most of it is empty until TSM is installed and has seen a few days of data.
 - **[Oribos Exchange](https://www.curseforge.com/wow/addons/oribos-exchange)** is optional. When it's there, its realm and region prices are shown beside TSM's.
 - Works alongside ElvUI and ToxiUI, and can use ElvUI's colours (Settings).
@@ -49,7 +48,7 @@
    **Code > Download ZIP** on this page.
 2. Unzip it into `World of Warcraft\_retail_\Interface\AddOns` and make sure the folder is named
    `AuctionIQ` (rename `AuctionIQ-main` if that's what you got). From the code zip, also move each
-   folder in `AuctionIQ\Professions` (`AuctionIQ_Alchemy` and so on, and `AuctionIQ_Paths`) up into `AddOns`; the release zip
+   folder in `AuctionIQ\Professions` (`AuctionIQ_Alchemy` and so on) up into `AddOns`; the release zip
    already has them there.
 3. Restart the game completely (a `/reload` doesn't pick up new addon files).
 
@@ -71,7 +70,6 @@
 `/aiq scan` - rank every recipe of the open profession<br>
 `/aiq advisor` - crafting advisor on or off<br>
 `/aiq queue` - craft queue and shopping list<br>
-`/aiq plan <goal>` - knowledge point plan, e.g. `/aiq plan potions`<br>
 `/aiq results` - your craft results log<br>
 `/aiq basis` - cost reagents at what you hold, replacement, TSM's material cost or what you paid<br>
 `/aiq cap <n>` - most of the region's sold a day counted per item, until your own sales take over (default 10)<br>

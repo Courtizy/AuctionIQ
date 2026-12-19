@@ -10,8 +10,8 @@ local ROWS = 8
 local TOP = 86 -- the Next Move card under the title bar
 local TABS = 22 -- the Notes / Break-even / Analyze batch tabs over the pane
 local HEIGHT = 456 + TOP + TABS
--- Simulation: extra skill, and a knowledge point plan from the Paths window.
-local sim = { skill = 0, plan = nil }
+-- Simulation: extra skill.
+local sim = { skill = 0 }
 local order -- the crafting order on screen, if any
 local live -- the result without simulation, to compare against
 local gearPick -- top gear for the recipe on screen
@@ -282,7 +282,7 @@ local function build()
 	stepper("-1", -38, -1)
 	local off = T.Button(simBar, "Off", 34, 18)
 	off:SetPoint("RIGHT", -72, 0)
-	off:SetScript("OnClick", function() sim.skill = 0; sim.plan = nil; AUI.Show() end)
+	off:SetScript("OnClick", function() sim.skill = 0; AUI.Show() end)
 
 	panel.status = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	panel.status:SetPoint("BOTTOMRIGHT", -10, 14)
@@ -401,7 +401,6 @@ function AUI.Render(result, reason)
 	-- simulation bar
 	local st = {}
 	if sim.skill > 0 then table.insert(st, "+" .. sim.skill .. " skill") end
-	if sim.plan then table.insert(st, "plan for " .. (sim.plan.label or "?") .. " (" .. (sim.plan.budget or 0) .. " points)") end
 	panel.simText:SetText(T.Color("accent", "Simulate: ") .. (#st > 0 and table.concat(st, ", ") or T.Color("muted", "off")))
 	if result.sim and live and live.best and result.best and live.best.profit and result.best.profit then
 		local d = result.best.profit - live.best.profit
@@ -1188,14 +1187,9 @@ end
 
 --- The simulated stat change for a recipe, or nil when the simulation is off.
 function AUI.SimDelta(recipeID)
-	if sim.skill == 0 and not sim.plan then return nil end
+	if sim.skill == 0 then return nil end
 	local d = AuctionIQ.Stats.New()
 	d.skill = sim.skill
-	local prof = AuctionIQ.OpenProfessionID()
-	if sim.plan and sim.plan.ranks and prof == sim.plan.prof then
-		local tree = AuctionIQ.Spec.Tree(prof)
-		if tree then AuctionIQ.Stats.Add(d, AuctionIQ.Spec.Delta(prof, tree, sim.plan.ranks, recipeID)) end
-	end
 	return d
 end
 
@@ -1327,14 +1321,6 @@ function AUI.Current() return shown end
 function AUI.ShowOrder(o)
 	order = o
 	if o and o.spellID then AUI.Show(o.spellID) end
-end
-
---- Turn on the simulation of a knowledge point plan (from the Paths window).
-function AUI.SetPlan(plan)
-	sim.plan = plan
-	if not plan then return end
-	AuctionIQ.Print("simulating the " .. (plan.label or "") .. " plan in the crafting advisor. Press Off on its Simulate bar to stop.")
-	if ProfessionsFrame and ProfessionsFrame:IsShown() then AUI.Open() end
 end
 
 function AUI.SetSimSkill(n) sim.skill = n or 0 end
