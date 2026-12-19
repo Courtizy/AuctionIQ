@@ -644,11 +644,13 @@ function SUI.DrawCard(c, d)
 			t.tag:SetTextColor(on[1], on[2], on[3])
 		end
 		local dim = on and x.dim
-		t.value:ClearAllPoints(); t.value:SetPoint("TOPLEFT", tx + 8, TY - 5); t.value:SetWidth(w - 16)
+		-- three tiles (an order) are narrow: tighter padding so the name still fits beside the amount
+		local pad, mid = n > 2 and 5 or 8, n > 2 and 4 or 8
+		t.value:ClearAllPoints(); t.value:SetPoint("TOPLEFT", tx + pad, TY - 5); t.value:SetWidth(w - 2 * pad)
 		t.value:SetText(not on and "" or dim and x.raw and T.Color("muted", AuctionIQ.FormatMoney(x.raw)) or x.value)
 		-- the name and note take what the amount leaves
-		local lw = w - 16 - math.ceil(t.value:GetStringWidth() or 0) - 8
-		t.head:ClearAllPoints(); t.head:SetPoint("TOPLEFT", tx + 8, TY - 7); t.head:SetWidth(lw)
+		local lw = w - 2 * pad - math.ceil(t.value:GetStringWidth() or 0) - mid
+		t.head:ClearAllPoints(); t.head:SetPoint("TOPLEFT", tx + pad, TY - 7); t.head:SetWidth(lw)
 		t.head:SetText(on and x.head or "")
 		t.sub:SetText("") -- the details are on the tile's hover
 		if t.head.SetAlpha then t.head:SetAlpha(dim and 0.55 or 1); t.value:SetAlpha(dim and 0.55 or 1); t.sub:SetAlpha(dim and 0.55 or 1) end
