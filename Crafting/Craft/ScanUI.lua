@@ -126,6 +126,25 @@ function SUI.ScanEntry(r, conc)
 	return AuctionIQ.Queue.FromRow(result, pick)
 end
 
+--- The card's Craft button: crafts the picked craft now, as many as the card says, up to what
+--- you can make. It casts straight away; nothing is added to the queue.
+function SUI.CraftAction(r, conc, n, can, queueOff)
+	local k = math.max(1, math.min(n or 1, (can and can > 0) and can or 1))
+	-- queueOff: the Queue button's reason it can't, which is this one's too (no second ScanEntry)
+	local off = queueOff or can == 0 and ("You don't have the reagents" .. (conc and " or Concentration" or "") .. " for one.") or nil
+	return { label = string.format("Craft %d", k), off = off,
+		tip = "Crafts it now, " .. k .. (k == 1 and " time" or " times") .. ", with the reagents the scan picked"
+			.. (conc and " and Concentration" or "") .. ". Nothing is added to the queue.",
+		run = function()
+			local entry, err = SUI.ScanEntry(r, conc)
+			if not entry then AuctionIQ.Print("can't craft that: " .. tostring(err)); return false end
+			entry.direct, entry.qty = true, k
+			local ok, w = AuctionIQ.Queue.Craft(entry, k)
+			if not ok then AuctionIQ.Print("can't craft " .. (r.name or "that") .. ": " .. tostring(w)) end
+			return ok
+		end }
+end
+
 local function queueRow(r)
 	if mode == "recipes" then return SUI.QueueSelected(false, 1, r) end
 	if not r.row or not r.result then
@@ -585,8 +604,11 @@ local function newCard(parent, width, height, onStep)
 		end)
 		return b
 	end
+	-- the bottom row: Craft (when the card has one) and Details side by side, else Details alone
+	c.craft = button("Craft", math.floor((IW - 4) / 2), 22)
+	c.craft:SetPoint("BOTTOMLEFT", CARD_PAD, 8)
 	c.details = button("Details", IW, 22)
-	c.details:SetPoint("BOTTOMLEFT", CARD_PAD, 8)
+	c.details:SetPoint("BOTTOMRIGHT", -CARD_PAD, 8)
 	c.queue = button("", IW - 56, 26, true)
 	c.queue:SetPoint("BOTTOMLEFT", CARD_PAD, 34)
 	c.steps = {}
@@ -706,6 +728,8 @@ function SUI.DrawCard(c, d)
 	local acts = d.actions or {}
 	setAction(c.queue, acts[1])
 	setAction(c.details, acts[2])
+	setAction(c.craft, acts[3])
+	if c.details.SetWidth then c.details:SetWidth(acts[3] and (IW - math.floor((IW - 4) / 2) - 4) or IW) end
 	for _, b in ipairs(c.steps) do b:SetShown(acts[1] ~= nil and not d.noSteps) end
 	-- no stepper (an order): the main button takes the whole width
 	if c.queue.SetWidth then c.queue:SetWidth(d.noSteps and IW or IW - 56) end
@@ -1623,10 +1647,11 @@ function SUI.RecipePanel(r, n)
 			run = function() return SUI.QueueSelected(withConc, n, r) end }
 	end
 	local warn, warnTip = SUI.Warning(r, conc)
+	local queue = act(conc)
 	return { title = r.name or "?", item = (conc and r.concItem) or r.item or false, n = n, recipeID = r.recipeID,
 		tiles = tiles, chips = chips, warn = warn, warnTip = warnTip, act = act,
-		actions = { act(conc), { label = "Details", tip = "Break-even, a price check, whether it will sell and what drives the cost.",
-			run = function() return SUI.SetDetails(true) end } } }
+		actions = { queue, { label = "Details", tip = "Break-even, a price check, whether it will sell and what drives the cost.",
+			run = function() return SUI.SetDetails(true) end }, SUI.CraftAction(r, conc, n, can) } }
 end
 
 --- Work orders: take this order?

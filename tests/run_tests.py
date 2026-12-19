@@ -1377,7 +1377,10 @@ lc = L.eval("AuctionIQ.ScanUI.lastPanel")
 check("Craft card: the open recipe's slim card: profit with and without Concentration, a point, sales and how many",
       lc is not None and lc.kicker is None and lc.figures is None and len(list(lc.tiles.values())) >= 1
       and [plain(x.text).split("  ")[1] for x in lc.chips.values()] == ["sell a day", "able to craft"]
-      and lc.section is None and [plain(x.label).split(" ")[0] for x in lc.actions.values()] == ["Queue", "Details"])
+      and lc.section is None and [plain(x.label).split(" ")[0] for x in lc.actions.values()] == ["Queue", "Details", "Craft"])
+ca = lc.actions[3]
+check("Craft card: a Craft button after Queue crafts the amount now (up to what you can make), or says why it can't",
+      plain(ca.label).startswith("Craft ") and (ca.off is not None or ca.run is not None))
 check("Craft card: Queue starts at the suggestion (a week of sales, capped by what you can make)",
       plain(lc.actions[1].label).startswith("Queue %d" % AuctionIQ.ScanUI.Suggest(AuctionIQ.ScanUI.SelectedRow() or L.eval("{}"))))
 run("AuctionIQ.ScanUI.SetQty(3)")
