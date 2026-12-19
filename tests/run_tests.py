@@ -1098,7 +1098,8 @@ if noconc:
 run("AuctionIQ.Queue.Clear()")
 sl = [x for x in AuctionIQ.ScanUI.Refresh().values() if not x.startswith("== ")]
 days = [int(x.rsplit("day=", 1)[1]) for x in sl]
-check("scan: one list, ranked by gold a day", len(sl) > 0 and days == sorted(days, reverse=True) and all(" profit=" in x for x in sl))
+profits = [int(x.split(" profit=", 1)[1].split(" ")[0]) for x in sl]
+check("scan: one list, ranked by profit", len(sl) > 0 and profits == sorted(profits, reverse=True) and all(" day=" in x for x in sl))
 check("scan: the potion is on the list", any(x.startswith("Test Potion profit=") for x in AuctionIQ.ScanUI.Refresh().values()))
 # the Craft list is the narrow window of the render: a strip, the list, the card under it, a footer
 nw = L.eval("""(function()
@@ -2375,7 +2376,7 @@ run("AuctionIQ.Prices.CostBasis('held')")
 rcl = AuctionIQ.ScanUI.RecipeCellLines(L.eval("{ name = 'x', accounts = { sales = 50000, reagents = { { itemID = 201, n = 3, cost = 30000 } } } }"), 2)
 bp2 = L.eval("""(function() local t = {}
   for _, c in ipairs(AuctionIQ.ScanUI.Columns and AuctionIQ.ScanUI.Columns('craft') or {}) do t[#t + 1] = c[1] end return t end)()""")
-check("scan list: Recipe, Profit, Gold/day, Make", list(bp2.values()) == ["Recipe", "Profit", "Gold/day", "Make"])
+check("scan list: Recipe, Profit, Make", list(bp2.values()) == ["Recipe", "Profit", "Make"])
 check("scan list: every column clears the scroll bar", all(L.eval("function(t) return t[2] + t[3] end")(c) <= 534
       for k in ("craft", "orders", "first") for c in AuctionIQ.ScanUI.Columns(k).values()))
 # have/need: the ranks of a reagent count together, and the one really short is named
@@ -2389,7 +2390,7 @@ nd = L.eval("""(function()
   local can, _, short = AuctionIQ.Scan.Craftable(row)
   local needs = AuctionIQ.Scan.Needs(row.accounts, row.recipeID)
   local names = AuctionIQ.ScanUI.ShortNames(row.accounts, row.recipeID)
-  local lines = AuctionIQ.ScanUI.RecipeCellLines(row, 4)
+  local lines = AuctionIQ.ScanUI.RecipeCellLines(row, 3)
   stock[401] = 1
   local can2 = AuctionIQ.Scan.Craftable(row)
   C_Item.GetItemCount = count0
@@ -2400,9 +2401,9 @@ check("have/need: ranks 1 and 2 count together against the slot's need",
 check("have/need: the reagent really short is the one named", nd.can == 0 and nd.short == 401 and nd.names == "item 401")
 check("have/need: the Make column hovers each reagent and rank", nd.nlines >= 7)
 check("have/need: holding the missing one, a mix of ranks makes the craft", nd.can2 == 1)
-check("scan: the Profit column hovers the craft's statement, Gold/day the recipe's own hover", rcl is not None
+check("scan: the Profit column hovers the craft's statement, Recipe the recipe's own hover", rcl is not None
       and any(plain(l[1]).strip() == "Revenue" for l in rcl.values())
-      and AuctionIQ.ScanUI.RecipeCellLines(L.eval("{ name = 'x', accounts = { sales = 1 } }"), 3) is None)
+      and AuctionIQ.ScanUI.RecipeCellLines(L.eval("{ name = 'x', accounts = { sales = 1 } }"), 1) is None)
 lv = L.eval("""(function()
   local saved = { name = 'x', profit = 20000, cost = 30000, perDay = 40000,
     accounts = { sales = 50000, mcGold = 0, resGold = 0, profit = 20000, cost = 30000, reagents = { { itemID = 201, n = 3, cost = 30000 } } } }

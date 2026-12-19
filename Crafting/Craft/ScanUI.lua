@@ -1,6 +1,6 @@
 -- Recipe scan window, three lists under one bar:
---   Recipes      every learned recipe: the best pick's profit (Concentration marked), gold a day and
---                how many you can make, ranked by gold a day
+--   Recipes      every learned recipe: the best pick's profit (Concentration marked) and how many
+--                you can make, ranked by profit
 --   Work orders  every order the game has listed, with what it really pays and 1KP when it gives knowledge
 --   First crafts recipes that still give their first-craft knowledge point, and what each point costs
 -- Click a column header to sort by it (again to flip). Click a recipe to select it and open it: the
@@ -53,18 +53,17 @@ local tables, heads = {}, {}
 -- { label, x, width, sort key, justify }. craft is the Recipes list.
 local COLS = {
 	-- the Recipes list: only what picks a craft. Profit is the best pick's, with or without
-	-- Concentration (marked), gold a day is that profit times what sells a day, and Make is how many
-	-- you can make now. The selected row's numbers are on the card under it. Every column ends by
-	-- x 400, clear of the scroll bar at the narrow table's right edge (TWN + 4)
-	craft = { { "Recipe", 12, 196, "name" }, { "Profit", 212, 70, "bestProfit" }, { "Gold/day", 286, 70, "perDay" },
-		{ "Make", 360, 40, "bestCan" } },
+	-- Concentration (marked), in full gold, silver and copper, and Make is how many you can make now.
+	-- The selected row's numbers are on the card under it. Every column ends by x 400, clear of the
+	-- scroll bar at the narrow table's right edge (TWN + 4)
+	craft = { { "Recipe", 12, 186, "name" }, { "Profit", 202, 144, "bestProfit" }, { "Make", 350, 50, "bestCan" } },
 	-- like CraftSim's: who it's for, rewards, profit, what your reagents cost and the Concentration it takes
 	orders = { { "Recipe", 62, 150, "name" }, { "Customer", 216, 80, "from", "LEFT" }, { "Reagents", 300, 64, "reagentsPct" },
 		{ "Profit", 368, 96, "profit" }, { "", 468, 66, "concentration" } },
 	first = { { "Recipe", 12, 290, "name" }, { "Proceeds", 306, 120, "value" }, { "Point costs", 430, 104, "net" } },
 }
 function SUI.Columns(m) return COLS[m] end
-local SORT = { craft = { key = "perDay" }, orders = { key = "default" }, first = { key = "net" } }
+local SORT = { craft = { key = "bestProfit" }, orders = { key = "default" }, first = { key = "net" } }
 local NAMES = { concentration = "Concentration needed", name = "name", profit = "profit per craft", pct = "margin", concProfit = "profit with Concentration",
 	perPoint = "gold per Concentration point", soldPerDay = "sold a day", perDay = "gold a day",
 	from = "who it's from", commission = "commission", rewardValue = "rewards", cost = "reagents", quality = "quality",
@@ -102,8 +101,6 @@ local function money(c)
 	if not c then return AuctionIQ.Theme.Color("muted", "-") end
 	return AuctionIQ.Theme.Color(c >= 0 and "ok" or "bad", AuctionIQ.FormatMoney(c))
 end
--- Gold, short, for the list's cells (Core/Tooltip.lua): "+412g", "1,988g", "85s"
-local function shortGold(c, signed) return AuctionIQ.ShortMoney(c, signed) end
 
 --- The queue entry for one of a scanned recipe's two crafts, exactly as the scan found it: the
 --- plain craft, or (conc) the Concentration craft, with the reagents the scan picked. A scan saved
@@ -374,8 +371,8 @@ end
 --- sell. nil for the other cells (the recipe's general hover).
 function SUI.RecipeCellLines(r, col)
 	if not r or r.header then return nil end
-	-- Make (4): the reagents for one craft of the best pick, have against need
-	if col == 4 then return SUI.NeedLines(r, r.bestConc) end
+	-- Make (3): the reagents for one craft of the best pick, have against need
+	if col == 3 then return SUI.NeedLines(r, r.bestConc) end
 	-- Profit (2): the best pick's statement, plain or with Concentration
 	if col ~= 2 then return nil end
 	local acc, title
@@ -1251,7 +1248,7 @@ function SUI.Warning(r)
 	return nil
 end
 
---- The selected recipe's card: its best pick's profit and gold a day, profit with and without
+--- The selected recipe's card: profit with and without
 --- Concentration, what a point adds, what sells a day and how many you can make, one warning when
 --- something should change the call, and Queue with the suggested amount (or the stepper's).
 function SUI.RecipePanel(r, n)
@@ -1297,7 +1294,7 @@ function SUI.RecipePanel(r, n)
 			off = not ok and (why:sub(1, 1):upper() .. why:sub(2) .. ".") or nil,
 			run = function() return SUI.QueueSelected(withConc, n, r) end }
 	end
-	-- no big figures: the list beside it already shows profit and gold a day, as the render draws it
+	-- no big figures: the list beside it already shows the profit
 	return { kicker = "CRAFT IT?", title = r.name or "?", item = (conc and r.concItem) or r.item or false, sub = sub,
 		rows = rows, act = act,
 		actions = { act(conc), { label = "Details", tip = "Break-even, a price check, whether it will sell and what drives the cost.",
@@ -1590,12 +1587,10 @@ function SUI.Draw()
 			local loses = d.bestProfit ~= nil and d.bestProfit < 0
 			r.cells[1]:SetText(AuctionIQ.Window.ItemIcon(d.bestConc and (d.concItem or d.item) or (d.item or d.concItem), 15)
 				.. AuctionIQ.Window.QualityIcon(q, 14, d.tiers) .. " " .. ((d.current and not loses) and (d.name or "?") or T.Color("muted", d.name or "?")))
-			-- the best pick's profit, the Concentration mark when it uses it, gold a day (a dash when the
-			-- craft makes nothing), how many now
-			r.cells[2]:SetText(d.bestProfit and (T.Color(loses and "bad" or "ok", shortGold(d.bestProfit, true))
+			-- the best pick's profit in full, the Concentration mark when it uses it, how many now
+			r.cells[2]:SetText(d.bestProfit and (money(d.bestProfit)
 				.. (d.bestConc and (" " .. AuctionIQ.Window.ConcIcon(11)) or "")) or T.Color("muted", d.pendingLive and "pricing..." or "-"))
-			r.cells[3]:SetText((d.perDay and d.perDay > 0) and shortGold(d.perDay) or T.Color("muted", "-"))
-			r.cells[4]:SetText(n(d.bestCan))
+			r.cells[3]:SetText(n(d.bestCan))
 			table.insert(out, string.format("%s profit=%d day=%d", d.name, math.floor(d.bestProfit or 0), math.floor(d.perDay or 0)))
 		end
 	end
