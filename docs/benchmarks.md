@@ -55,3 +55,29 @@ milliseconds a frame, behind any other background job, and the row is drawn agai
 redraw: own reagents (background, wall time)", so the next live run confirms or rules this out.
 Live check: open a profession, then `/aiq perf`. The craft window redraw's worst should be under
 16 ms. If "one row" is still high, the cause is elsewhere in the row and the perf line says so.
+
+## Work orders, unit events and the item tooltip (2026-12-19)
+
+Live (`debug.perf` saved at logout on 2026-12-10, about 5 minutes with the profession window open):
+the craft window redraw's worst was 213.8 ms (247 calls, 14 ms each on average), and
+CRAFTINGORDERS_CLAIM_ORDER_RESPONSE's worst was 129.7 ms. On the Work orders view, every bag,
+currency and Concentration change marks each order to work out again, and the next redraw ran the
+advisor's full search for every order in one frame. Now an order already on screen keeps its last
+numbers while it's worked out again, 4 ms a frame (`Orders.LIST_MS`), and the list is drawn once
+more when all are in. A new order is still worked out at once.
+
+Also in this change:
+
+- `UNIT_AURA` and `UNIT_SPELLCAST_*` are registered for the player only (`AuctionIQ.OnPlayer`,
+  `RegisterUnitEvent`), so party, raid and nameplate units no longer reach AuctionIQ's Lua. Before,
+  each of them ran through the shared dispatcher, the timer and a handler that returned at once.
+- The item tooltip keeps the last item's lines for one second, because the game asks again on every
+  refresh, and finds an item's craft from an index of all scans instead of reading every scan row of
+  every character on each hover.
+- The craft button's progress shade is set up once, and its label is set once per craft, not every frame.
+- `/aiq perf` adds the game's own profiler (`C_AddOnProfiler`), `/aiq perf idle` reads memory growth
+  over a minute, and both work on Forever. `/aiq perf mark` saves the profiler's readings too.
+
+Needs a live check: claim and craft a few work orders, then `/aiq perf`. The craft window redraw's
+worst should be under 16 ms, and "orders: work out (background)" should show the catch-up in small
+frames.

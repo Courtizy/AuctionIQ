@@ -436,8 +436,11 @@ function T.Crafting(b) return b ~= nil and craftBtn == b end
 --- ends when the batch is done, the cast fails or is interrupted, or no cast starts within 3 s;
 --- onDone (optional) runs then, to redraw the window.
 local craftBtn, craftState, craftDriver -- the button crafting now and its batch
+-- made once per button: craftTick runs every frame of a cast and only resizes it
 local function craftShade(b)
-	local t = type(b.aiqShade) == "table" and b.aiqShade or b:CreateTexture(nil, "BORDER", nil, 2)
+	local t = b.aiqShade
+	if type(t) == "table" then return t end
+	t = b:CreateTexture(nil, "BORDER", nil, 2)
 	t:ClearAllPoints()
 	t:SetPoint("TOPRIGHT", -1, -1)
 	t:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -471,8 +474,15 @@ local function craftTick()
 	local left = math.floor(w * (1 - pct) + 0.5) -- whole pixels: a fractional edge blurs
 	if left > 0 then shade:SetWidth(left) end
 	shade:SetShown(left > 0)
-	local fs = b.text or (b.GetFontString and b:GetFontString())
-	if fs then fs:SetText(c.total > 1 and ("Crafting %d / %d"):format(math.min(c.done + 1, c.total), c.total) or "Crafting...") end
+	-- the label changes once per craft, so it's set then, not every frame
+	local step = math.min(c.done + 1, c.total)
+	if c.shownStep ~= step or c.shownOn ~= b then
+		local fs = b.text or (b.GetFontString and b:GetFontString())
+		if fs then
+			fs:SetText(c.total > 1 and ("Crafting %d / %d"):format(step, c.total) or "Crafting...")
+			c.shownStep, c.shownOn = step, b
+		end
+	end
 end
 T.CraftTick = craftTick
 local function craftEvent(_, event, unit)
@@ -497,8 +507,10 @@ function T.CraftProgress(b, total, onDone)
 	if craftBtn and craftBtn ~= b then craftEnd() end
 	if not craftDriver then
 		craftDriver = CreateFrame("Frame")
+		-- the player's casts only: every nameplate's casts would otherwise reach Lua
+		local reg = craftDriver.RegisterUnitEvent
 		for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do
-			pcall(craftDriver.RegisterEvent, craftDriver, ev) -- the handler keeps to the player
+			if reg then pcall(reg, craftDriver, ev, "player") else pcall(craftDriver.RegisterEvent, craftDriver, ev) end -- the handler keeps to the player too
 		end
 		craftDriver:SetScript("OnEvent", craftEvent)
 		craftDriver:SetScript("OnUpdate", craftTick)

@@ -319,21 +319,56 @@ local function signature(order)
 		tostring(order.consortiumCut), tostring(#(order.reagents or {})), tostring(#(order.npcOrderRewards or {})), tostring(order.customerName), tostring(order.orderType) }, ":")
 end
 
-function O.List()
+-- Bags, Concentration and currencies change all through a claim and craft, and each change marks
+-- every order to work out again: done in one redraw, a dozen orders froze the game for 200 ms. Now
+-- an order shown before keeps its last numbers on screen while it's worked out, LIST_MS a frame, and
+-- the list is drawn once more when all are in (O.OnList). A new order is worked out at once.
+O.LIST_MS = 4
+local listDone, listBehind = {}, false
+local function stamp() return debugprofilestop and debugprofilestop() or nil end
+
+--- Call fn when orders kept on screen with old numbers have all been worked out again. One per key.
+function O.OnList(key, fn) listDone[key] = fn end
+
+--- Whether some orders still show their last numbers while they're worked out again.
+function O.ListBehind() return listBehind end
+
+local catchUp
+local function scheduleCatchUp()
+	if catchUp or not (C_Timer and C_Timer.After) then return end
+	catchUp = true
+	C_Timer.After(0, function()
+		catchUp = nil
+		AuctionIQ.Measure("orders: work out (background)", O.List)
+		if listBehind then scheduleCatchUp() return end
+		for _, fn in pairs(listDone) do pcall(fn) end
+	end)
+end
+
+function O.List(sync)
 	local out = {}
 	local now = time()
 	local fresh = {}
+	local t0 = not sync and C_Timer and stamp()
+	local worked, behind = 0, false
 	for _, order in ipairs(O.All()) do
 		local k, sig = tostring(order.orderID), signature(order)
 		local c = rows[k]
 		if not (c and c.gen == gen and c.sig == sig and now - c.at < O.MAX_AGE) then
-			c = { gen = gen, sig = sig, at = now, entry = O.Row(order) }
+			if t0 and c and c.entry and c.sig == sig and worked > 0 and stamp() - t0 > O.LIST_MS then
+				behind = true -- the same order: its last numbers stand until the next frame
+			else
+				c = { gen = gen, sig = sig, at = now, entry = O.Row(order) }
+				worked = worked + 1
+			end
 		end
 		c.entry.order = order -- the latest copy the game gave (claimed, fulfillable)
 		fresh[k] = c
 		table.insert(out, c.entry)
 	end
 	rows = fresh
+	listBehind = behind
+	if behind then scheduleCatchUp() end
 	table.sort(out, function(a, b)
 		if a.ok ~= b.ok then return a.ok end
 		if (a.have or false) ~= (b.have or false) then return a.have or false end

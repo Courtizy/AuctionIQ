@@ -167,6 +167,29 @@ function AuctionIQ.On(event, fn)
 	pcall(frame.RegisterEvent, frame, event) -- an event this game version doesn't have is skipped, not an error
 end
 
+-- Unit events (UNIT_AURA, UNIT_SPELLCAST_*) fire for every unit around you: party, raid, target,
+-- every nameplate. Registered for the player only, the game drops the others before Lua sees them,
+-- so a raid or a busy city costs AuctionIQ nothing. Handlers still get the unit as their first arg.
+local unitFrame = CreateFrame("Frame")
+AuctionIQ.unitFrame = unitFrame
+local unitHandlers = {}
+AuctionIQ.unitHandlers = unitHandlers
+
+--- AuctionIQ.OnPlayer(event, fn): like AuctionIQ.On, for a UNIT_ event, heard for "player" only.
+function AuctionIQ.OnPlayer(event, fn)
+	local list = unitHandlers[event]
+	if not list then
+		list = {}
+		unitHandlers[event] = list
+		if unitFrame.RegisterUnitEvent then
+			pcall(unitFrame.RegisterUnitEvent, unitFrame, event, "player")
+		else
+			pcall(unitFrame.RegisterEvent, unitFrame, event)
+		end
+	end
+	list[#list + 1] = fn
+end
+
 -- What AuctionIQ spends its time on, for /aiq perf: per event (and the tooltip hook), calls and
 -- milliseconds, since login or the last /aiq perf reset.
 local perf = { since = time and time() or 0, by = {} }
@@ -191,13 +214,77 @@ function AuctionIQ.MeasureAdd(name, dt)
 end
 
 local function dispatch(event, ...)
-	for _, fn in ipairs(handlers[event] or {}) do
-		fn(event, ...)
-	end
+	local list = handlers[event]
+	if not list then return end
+	for i = 1, #list do list[i](event, ...) end
 end
 frame:SetScript("OnEvent", function(_, event, ...)
 	AuctionIQ.Measure(event, dispatch, event, ...)
 end)
+local function dispatchUnit(event, unit, ...)
+	if unit ~= "player" then return end -- the fallback when RegisterUnitEvent is missing
+	local list = unitHandlers[event]
+	if not list then return end
+	for i = 1, #list do list[i](event, unit, ...) end
+end
+unitFrame:SetScript("OnEvent", function(_, event, ...)
+	AuctionIQ.Measure(event, dispatchUnit, event, ...)
+end)
+
+-- The game's own add-on profiler (C_AddOnProfiler, Retail 11.0.7 and Classic 1.15.6 on): it times
+-- everything AuctionIQ's code does each frame, events, OnUpdate scripts, hooks and timers included,
+-- not only what AuctionIQ.Measure wraps. Times are milliseconds; counts are frames since /reload
+-- (the game resets them then, not on /aiq perf reset). Missing on a client without it.
+local PROFILER_METRICS = {
+	{ key = "RecentAverageTime", id = 1 }, -- average over the last 60 frames
+	{ key = "SessionAverageTime", id = 0 },
+	{ key = "PeakTime", id = 4 },
+	{ key = "CountTimeOver1Ms", id = 5 },
+	{ key = "CountTimeOver5Ms", id = 6 },
+	{ key = "CountTimeOver10Ms", id = 7 },
+	{ key = "CountTimeOver50Ms", id = 8 },
+	{ key = "CountTimeOver100Ms", id = 9 },
+}
+AuctionIQ.PROFILER_METRICS = PROFILER_METRICS
+
+--- The profiler's readings for AuctionIQ, and for all add-ons together (overall), keyed by the
+--- metric's name: { addon = { RecentAverageTime = ms, ... }, overall = { ... } }, or nil.
+function AuctionIQ.ProfilerMetrics()
+	local P = C_AddOnProfiler
+	if not (P and P.GetAddOnMetric) then return nil end
+	if P.IsEnabled then
+		local ok, on = pcall(P.IsEnabled)
+		if ok and on == false then return nil end
+	end
+	local E = Enum and Enum.AddOnProfilerMetric
+	local out = { addon = {}, overall = {} }
+	for i = 1, #PROFILER_METRICS do
+		local m = PROFILER_METRICS[i]
+		local id = (E and E[m.key]) or m.id
+		local ok, v = pcall(P.GetAddOnMetric, addonName, id)
+		if ok and type(v) == "number" then out.addon[m.key] = v end
+		if P.GetOverallMetric then
+			local ok2, w = pcall(P.GetOverallMetric, id)
+			if ok2 and type(w) == "number" then out.overall[m.key] = w end
+		end
+	end
+	if not next(out.addon) then return nil end
+	return out
+end
+
+--- The /aiq perf lines for the game's profiler, or one line saying this client has none.
+function AuctionIQ.ProfilerLines()
+	local m = AuctionIQ.ProfilerMetrics()
+	if not m then return { "Game profiler: not available on this client" } end
+	local a, o = m.addon, m.overall
+	local share = (o.RecentAverageTime or 0) > 0 and string.format(", %.0f%% of all add-ons", 100 * (a.RecentAverageTime or 0) / o.RecentAverageTime) or ""
+	return {
+		string.format("Game profiler since /reload: %.3f ms a frame lately%s, %.3f ms a frame this session, peak %.1f ms",
+			a.RecentAverageTime or 0, share, a.SessionAverageTime or 0, a.PeakTime or 0),
+		string.format("  frames over 1 ms %d, over 5 ms %d, over 10 ms %d, over 50 ms %d, over 100 ms %d",
+			a.CountTimeOver1Ms or 0, a.CountTimeOver5Ms or 0, a.CountTimeOver10Ms or 0, a.CountTimeOver50Ms or 0, a.CountTimeOver100Ms or 0),
+	}
+end
 
 --- The /aiq perf report lines: AuctionIQ's memory and its costliest events since login or reset.
 function AuctionIQ.PerfLines()
@@ -216,7 +303,30 @@ function AuctionIQ.PerfLines()
 		table.insert(out, string.format("  %s: %d calls, %.0f ms total, %.1f ms each, slowest %.0f ms", x.ev, x.p.calls, x.p.ms, x.p.ms / x.p.calls, x.p.max))
 	end
 	if not list[1] then table.insert(out, "  nothing measured yet") end
+	for _, l in ipairs(AuctionIQ.ProfilerLines()) do out[#out + 1] = l end
 	return out
+end
+
+-- /aiq perf idle: memory now and a minute later, without clearing garbage in between, so a steady
+-- climb while you stand still (a leak or a timer making tables) shows as KB a minute.
+local idleWatch
+function AuctionIQ.PerfIdle(secs, report)
+	secs = secs or 60
+	report = report or AuctionIQ.Print
+	local getMem = (C_AddOns and C_AddOns.GetAddOnMemoryUsage) or GetAddOnMemoryUsage
+	if not (getMem and UpdateAddOnMemoryUsage and C_Timer and C_Timer.After) then report("memory can't be read on this client"); return end
+	if idleWatch then report("already watching memory, the reading comes in under a minute"); return end
+	UpdateAddOnMemoryUsage()
+	local kb0, t0 = getMem(addonName) or 0, GetTime and GetTime() or 0
+	idleWatch = true
+	report(string.format("memory %.0f KB. Stand still for %d s; the reading follows.", kb0, secs))
+	C_Timer.After(secs, function()
+		idleWatch = nil
+		UpdateAddOnMemoryUsage()
+		local kb1 = getMem(addonName) or 0
+		local mins = math.max(1 / 60, ((GetTime and GetTime() or secs) - t0) / 60)
+		report(string.format("memory %.0f KB, %+.0f KB in %.0f s (%+.1f KB a minute).", kb1, kb1 - kb0, mins * 60, (kb1 - kb0) / mins))
+	end)
 end
 
 -- Whole-client frame times while AuctionIQ is loaded (the game's own, everything included): how many
@@ -224,13 +334,15 @@ end
 -- hitch you can feel; it isn't always AuctionIQ's, which is what the per-event timings are for.
 local FRAME_BANDS = { 16.7, 33.3, 50, 100 }
 perf.frames = { n = 0, bands = { 0, 0, 0, 0, 0 }, max = 0 }
+-- Runs every frame, so it stays a handful of comparisons: no loop, no tables, no calls.
+local B1, B2, B3, B4 = FRAME_BANDS[1], FRAME_BANDS[2], FRAME_BANDS[3], FRAME_BANDS[4]
 function AuctionIQ.PerfFrame(elapsed)
 	local f = perf.frames
 	local ms = (elapsed or 0) * 1000
 	f.n = f.n + 1
-	local k = #FRAME_BANDS + 1
-	for i, b in ipairs(FRAME_BANDS) do if ms < b then k = i; break end end
-	f.bands[k] = f.bands[k] + 1
+	local k = ms < B1 and 1 or ms < B2 and 2 or ms < B3 and 3 or ms < B4 and 4 or 5
+	local bands = f.bands
+	bands[k] = bands[k] + 1
 	if ms > f.max then f.max = ms end
 end
 frame:SetScript("OnUpdate", function(_, elapsed) AuctionIQ.PerfFrame(elapsed) end)
@@ -251,7 +363,7 @@ function AuctionIQ.PerfMark(name)
 	local f = perf.frames
 	local e = { at = time(), secs = time() - (perf.since or time()), mem = getMem and math.floor(getMem(addonName) or 0) or nil, by = list,
 		frames = { n = f.n, bands = { f.bands[1], f.bands[2], f.bands[3], f.bands[4], f.bands[5] }, max = math.floor(f.max * 10 + 0.5) / 10 },
-		build = AuctionIQ.version }
+		build = AuctionIQ.version, profiler = AuctionIQ.ProfilerMetrics() }
 	AuctionIQ.db.debug = AuctionIQ.db.debug or {}
 	AuctionIQ.db.debug.baseline = AuctionIQ.db.debug.baseline or {}
 	AuctionIQ.db.debug.baseline[name] = e
@@ -390,20 +502,16 @@ AuctionIQ.On("PLAYER_LOGIN", function()
 end)
 AuctionIQ.On("PLAYER_MONEY", updateGold)
 
-SLASH_AUCTIONIQ1 = "/aiq"
-SLASH_AUCTIONIQ2 = "/auctioniq"
-SlashCmdList.AUCTIONIQ = function(msg)
-	-- the new window takes the commands it knows; on Forever the older screens aren't loaded at all
-	if AuctionIQ.Shell and AuctionIQ.Shell.Command(msg) then return end
-	if AuctionIQ.IsForever and AuctionIQ.IsForever() then
-		AuctionIQ.Print("/aiq opens the window. /aiq craft, /aiq sales or /aiq inv opens a tab, /aiq settings opens Settings. /aiq groups gives TSM groups to import for the professions you have opened. /aiq game shows the game and realm detected.")
-		return
-	end
-	local raw = msg or ""
+--- /aiq perf, perf reset, perf mark <name>, perf idle and mem, on every edition. True when handled.
+function AuctionIQ.PerfCommand(msg)
 	msg = strtrim and strtrim(msg or ""):lower() or (msg or ""):lower()
+	if msg == "perf idle" then
+		AuctionIQ.PerfIdle(60)
+		return true
+	end
 	if msg == "perf" then
 		for _, l in ipairs(AuctionIQ.PerfLines()) do AuctionIQ.Print(l) end
-		return
+		return true
 	elseif msg == "mem" then
 		-- what AuctionIQ holds once the garbage is cleared, and what it's made of
 		local getMem = (C_AddOns and C_AddOns.GetAddOnMemoryUsage) or GetAddOnMemoryUsage
@@ -414,21 +522,37 @@ SlashCmdList.AUCTIONIQ = function(msg)
 		local after = getMem and getMem(addonName) or 0
 		AuctionIQ.Print(string.format("memory %.1f MB, %.1f MB after clearing garbage", before / 1024, after / 1024))
 		for _, l in ipairs(AuctionIQ.MemLines and AuctionIQ.MemLines() or {}) do AuctionIQ.Print("  " .. l) end
-		return
+		return true
 	elseif msg == "perf reset" then
 		AuctionIQ.PerfReset(); AuctionIQ.Print("perf counters reset.")
-		return
+		return true
 	elseif msg:match("^perf mark") then
 		local name = msg:match("^perf mark%s+(.+)$")
-		if not name then AuctionIQ.Print("/aiq perf mark <workload>: saves what's been measured since the last reset under that name, then resets."); return end
+		if not name then AuctionIQ.Print("/aiq perf mark <workload>: saves what's been measured since the last reset under that name, then resets."); return true end
 		local e = AuctionIQ.PerfMark(name)
 		local top = e and e.by[1]
 		local f = e and e.frames
 		AuctionIQ.Print(string.format("saved \"%s\" (%d s): %s; frames %d, slowest %.0f ms, %d over 50 ms. /reload when you're done so it's written.",
 			name, e and e.secs or 0, top and string.format("slowest AuctionIQ work %s at %.0f ms", top.name, top.max) or "no AuctionIQ work measured",
 			f and f.n or 0, f and f.max or 0, f and (f.bands[4] + f.bands[5]) or 0))
+		return true
+	end
+	return false
+end
+
+SLASH_AUCTIONIQ1 = "/aiq"
+SLASH_AUCTIONIQ2 = "/auctioniq"
+SlashCmdList.AUCTIONIQ = function(msg)
+	-- the new window takes the commands it knows; on Forever the older screens aren't loaded at all
+	if AuctionIQ.Shell and AuctionIQ.Shell.Command(msg) then return end
+	if AuctionIQ.PerfCommand(msg) then return end
+	if AuctionIQ.IsForever and AuctionIQ.IsForever() then
+		AuctionIQ.Print("/aiq perf shows what AuctionIQ costs the game. /aiq opens the window. /aiq craft, /aiq sales or /aiq inv opens a tab, /aiq settings opens Settings. /aiq groups gives TSM groups to import for the professions you have opened. /aiq game shows the game and realm detected.")
 		return
-	elseif msg == "tooltip" then
+	end
+	local raw = msg or ""
+	msg = strtrim and strtrim(msg or ""):lower() or (msg or ""):lower()
+	if msg == "tooltip" then
 		AuctionIQ.db.settings.tooltip = not AuctionIQ.db.settings.tooltip
 		AuctionIQ.Print("tooltip lines " .. (AuctionIQ.db.settings.tooltip and "on" or "off"))
 	elseif msg == "coins" then
@@ -531,7 +655,7 @@ SlashCmdList.AUCTIONIQ = function(msg)
 		-- group paths keep their case
 		AuctionIQ.TSMSetup.Command(raw:match("^%s*[Tt][Ss][Mm]%s*(.*)$"))
 	elseif msg == "help" then
-		AuctionIQ.Print("/aiq opens the window. /aiq settings opens Settings, where all of these can be changed without commands. /aiq tooltip turns the tooltip lines on or off. /aiq coins switches between coin icons and g/s/c. /aiq minimap hides or shows the minimap button. /aiq advisor turns the crafting advisor on or off. /aiq queue opens the craft queue and shopping list. /aiq scan ranks every recipe of the open profession. /aiq plan potions plans knowledge points for what you want to sell. /aiq results shows what your crafts really gave. /aiq mechanics shows what Resourcefulness, Ingenuity and Multicraft give, as measured from your own crafts. /aiq cap 20 sets the most of the region's sold a day counted for one item, until your own sales take over. Disenchanting plans count what you really disenchant; /aiq de 40 8 2 sets it by hand, /aiq de auto goes back. /aiq alerts turns alerts on or off. /aiq overview, crafting (or craft, shopping) or accounting opens that tab; /aiq markets opens Accounting > Markets. /aiq tsm with an item link, item ID or TSM group shows how TSM is set up for it: the operation that applies, where it's set, its settings and what can't be read reliably. /aiq tune lists, for your TSM groups, the one change to each group's operation with the strongest evidence from the last 30 days, with a value to copy into TSM, and records each one; /aiq tune log lists them and /aiq tune compare 3 compares the days after you changed #3 in TSM with the days before. /aiq scenario 15 10 sets the Scenarios to reagents +15%, prices -10%. /aiq theme switches between the AuctionIQ colours and ElvUI's. /aiq cleanup lets go of what AuctionIQ keeps only for speed and drops saved data nothing uses (the saved part also runs at logout). /aiq prune 365 removes history older than 365 days, after asking.")
+		AuctionIQ.Print("/aiq opens the window. /aiq settings opens Settings, where all of these can be changed without commands. /aiq tooltip turns the tooltip lines on or off. /aiq coins switches between coin icons and g/s/c. /aiq minimap hides or shows the minimap button. /aiq advisor turns the crafting advisor on or off. /aiq queue opens the craft queue and shopping list. /aiq scan ranks every recipe of the open profession. /aiq plan potions plans knowledge points for what you want to sell. /aiq results shows what your crafts really gave. /aiq mechanics shows what Resourcefulness, Ingenuity and Multicraft give, as measured from your own crafts. /aiq cap 20 sets the most of the region's sold a day counted for one item, until your own sales take over. Disenchanting plans count what you really disenchant; /aiq de 40 8 2 sets it by hand, /aiq de auto goes back. /aiq alerts turns alerts on or off. /aiq overview, crafting (or craft, shopping) or accounting opens that tab; /aiq markets opens Accounting > Markets. /aiq tsm with an item link, item ID or TSM group shows how TSM is set up for it: the operation that applies, where it's set, its settings and what can't be read reliably. /aiq tune lists, for your TSM groups, the one change to each group's operation with the strongest evidence from the last 30 days, with a value to copy into TSM, and records each one; /aiq tune log lists them and /aiq tune compare 3 compares the days after you changed #3 in TSM with the days before. /aiq scenario 15 10 sets the Scenarios to reagents +15%, prices -10%. /aiq theme switches between the AuctionIQ colours and ElvUI's. /aiq perf shows what AuctionIQ costs the game, with the game's own add-on profiler; /aiq perf idle measures memory growth over a minute. /aiq cleanup lets go of what AuctionIQ keeps only for speed and drops saved data nothing uses (the saved part also runs at logout). /aiq prune 365 removes history older than 365 days, after asking.")
 	else
 		AuctionIQ.UI.Toggle()
 	end

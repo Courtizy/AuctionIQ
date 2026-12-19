@@ -55,6 +55,14 @@ run('SlashCmdList.AUCTIONIQ("")')
 check("/aiq again closes it", not A.Shell.IsShown())
 run('SlashCmdList.AUCTIONIQ("scan")')
 check("an older command doesn't error on Forever", True)
+fp = L.eval("""(function()
+  local said = {}; local oldP = AuctionIQ.Print; AuctionIQ.Print = function(t) table.insert(said, t) end
+  SlashCmdList.AUCTIONIQ("perf")
+  AuctionIQ.Print = oldP
+  return { first = said[1], n = #said, last = said[#said] }
+end)()""")
+check("/aiq perf works on Forever too: AuctionIQ's timings and the game profiler's line",
+      fp.first is not None and fp.first.find("AuctionIQ over the last") >= 0 and "Game profiler" in fp.last and not A.Shell.IsShown())
 run('AuctionIQ_OnAddonCompartmentClick()')
 check("the addon compartment opens it", A.Shell.IsShown())
 

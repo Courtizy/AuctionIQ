@@ -257,7 +257,7 @@ function R.Probe()
 			out.sample = { name = first.name, item = first.item, makes = first.makes, reagents = #first.reagents, canMake = first.canMake, cooldown = first.cooldown }
 		end
 	end
-	for _, e in ipairs(R.PROBE_EVENTS) do out.events[e] = seen[e] end
+	for _, e in ipairs(R.PROBE_EVENTS) do local s = R.Seen(e); out.events[e] = s and { n = s.n, last = s.last } or nil end
 	out.frames = {}
 	for _, f in ipairs({ "TradeSkillFrame", "ProfessionsFrame" }) do
 		local fr = _G[f]
@@ -312,16 +312,30 @@ function R.ProbeLines(p)
 	return lines
 end
 
+-- CHAT_MSG_LOOT fires for everyone's loot in a group, so this only counts; the last arguments are
+-- turned into text when the probe report asks for them, not on every event.
+local function argText(v) return type(v) == "table" and "table" or tostring(v) end
 for _, e in ipairs(R.PROBE_EVENTS) do
-	AuctionIQ.On(e, function(_, ...)
-		if e == "UNIT_SPELLCAST_SUCCEEDED" and ... ~= "player" then return end
-		local s = seen[e] or { n = 0 }
+	local on = e:match("^UNIT_") and AuctionIQ.OnPlayer or AuctionIQ.On
+	on(e, function(_, a, b, c, d)
+		local s = seen[e]
+		if not s then s = { n = 0 }; seen[e] = s end
 		s.n = s.n + 1
-		local args = { ... }
-		for i = 1, math.min(#args, 4) do args[i] = type(args[i]) == "table" and "table" or tostring(args[i]) end
-		s.last = table.concat(args, ", ", 1, math.min(#args, 4))
-		seen[e] = s
+		s.a1, s.a2, s.a3, s.a4 = a, b, c, d
+		s.last = nil
 	end)
+end
+
+--- The probe's record for event e, with its last arguments as text ("a, b, c").
+function R.Seen(e)
+	local s = seen[e]
+	if s and not s.last then
+		local n = s.a4 ~= nil and 4 or s.a3 ~= nil and 3 or s.a2 ~= nil and 2 or s.a1 ~= nil and 1 or 0
+		local parts = {}
+		for i = 1, n do parts[i] = argText(s["a" .. i]) end
+		s.last = table.concat(parts, ", ")
+	end
+	return s
 end
 
 -- Keep the saved copy fresh while the profession is open. The list events come in bursts, so one
