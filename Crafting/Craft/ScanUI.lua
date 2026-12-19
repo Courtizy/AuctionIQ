@@ -722,7 +722,8 @@ local function build()
 	SUI.stripOrders:SetPoint("RIGHT", SUI.stripDot, "LEFT", 0, 0)
 	-- the footer: the status, and Fill queue and Scan
 	SUI.footFill = T.Button(frame, "Fill queue", 80, 20)
-	SUI.footFill:SetPoint("TOPRIGHT", -GUT, FOOT_Y - 2)
+	-- held at the list's right edge, so opening Details (which widens the window) doesn't move it
+	SUI.footFill:SetPoint("TOPRIGHT", frame, "TOPLEFT", NW - GUT, FOOT_Y - 2)
 	SUI.footFill:SetScript("OnClick", function()
 		if SUI.Fill() ~= nil and not AuctionIQ.Window.InTabs("queue") then AuctionIQ.QueueUI.Show() end
 	end)
