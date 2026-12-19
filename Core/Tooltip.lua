@@ -277,7 +277,7 @@ function AuctionIQ.TooltipShort(link, full)
 		table.insert(lines, { "TSM crafting cost", m(cost), nil, "muted" })
 		if ev then
 			local profit = ev - cost
-			table.insert(lines, { "Profit", m(profit, true) .. mark, profit >= 0 and "ok" or "bad", "muted" })
+			table.insert(lines, { "Profit each", m(profit, true) .. mark, profit >= 0 and "ok" or "bad", "muted" })
 		end
 	elseif acc and acc.profit then
 		-- TSM hasn't priced this craft (it hasn't seen the recipe): the newest scan's profit a craft

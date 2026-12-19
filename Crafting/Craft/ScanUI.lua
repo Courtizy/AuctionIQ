@@ -68,7 +68,7 @@ local NAMES = { concentration = "Concentration needed", name = "name", profit = 
 	perPoint = "gold per Concentration point", soldPerDay = "sold a day", perDay = "gold a day",
 	from = "who it's from", commission = "commission", rewardValue = "rewards", cost = "reagents", quality = "quality",
 	value = "what it sells for", net = "cheapest point first", default = "fillable, knowledge, then profit",
-	canMake = "how many you can make now", bestProfit = "profit of the best pick, with Concentration when it earns more and you have enough",
+	canMake = "how many you can make now", bestProfit = "profit a craft (all it makes, not each), with Concentration when it earns more and you have enough",
 	bestCan = "how many of the best pick you can make now",
 	reagentsPct = "whether you have the reagents",
 	concentration = "Concentration points" }

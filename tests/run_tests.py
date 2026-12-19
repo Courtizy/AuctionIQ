@@ -57,7 +57,7 @@ check("no price for unknown item", AuctionIQ.Prices.Get("aiqvalue", "i:7") is No
 run('STUB.tooltipLink = "|cff|Hitem:100::|h[Potion]|h|r"; GameTooltip.lines = {}; STUB.tooltipFn(GameTooltip)')
 short0 = [letters(l) for l in L.globals().GameTooltip.lines.values()]
 check("tooltip, short by default: sells for after the cut, TSM's crafting cost and the profit between them, the rest on Shift",
-      [re.sub(r"\|c\w{8}|\|r", "", x) for x in short0] == ["AuctionIQ=Shift: breakdown", "Sells for, after cut=475g", "TSM crafting cost=100g", "Profit=+375g"])
+      [re.sub(r"\|c\w{8}|\|r", "", x) for x in short0] == ["AuctionIQ=Shift: breakdown", "Sells for, after cut=475g", "TSM crafting cost=100g", "Profit each=+375g"])
 run('STUB.shift = true; GameTooltip.lines = {}; STUB.tooltipFn(GameTooltip); STUB.shift = false')
 lines = [letters(l) for l in L.globals().GameTooltip.lines.values()]
 check("money shows coin icons by default", "UI-GoldIcon" in AuctionIQ.FormatMoney(125000) and "UI-SilverIcon" in AuctionIQ.FormatMoney(125000))
@@ -65,7 +65,7 @@ run('AuctionIQ.db.settings.coins = false')
 check("/ch coins setting gives g/s/c text", AuctionIQ.FormatMoney(125000) == "12g 50s")
 run('AuctionIQ.db.settings.coins = true')
 check("tooltip, Shift on an item the scan hasn't made: the same lines, no breakdown",
-      [re.sub(r"\|c\w{8}|\|r", "", x) for x in lines] == ["AuctionIQ=", "Sells for, after cut=475g", "TSM crafting cost=100g", "Profit=+375g"])
+      [re.sub(r"\|c\w{8}|\|r", "", x) for x in lines] == ["AuctionIQ=", "Sells for, after cut=475g", "TSM crafting cost=100g", "Profit each=+375g"])
 run('AuctionIQ.db.settings.tooltip = false; GameTooltip.lines = {}; STUB.tooltipFn(GameTooltip)')
 check("tooltip can be turned off", len(list(L.globals().GameTooltip.lines.values())) == 0)
 
