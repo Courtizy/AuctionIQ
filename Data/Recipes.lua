@@ -355,4 +355,7 @@ end
 AuctionIQ.On("TRADE_SKILL_SHOW", refresh)
 AuctionIQ.On("TRADE_SKILL_LIST_UPDATE", refresh)
 AuctionIQ.On("TRADE_SKILL_UPDATE", refresh)
+-- after each craft the reagents in your bags change: read the open profession again so the list's
+-- "can make" counts follow without a new scan (only while a profession is open)
+AuctionIQ.On("BAG_UPDATE_DELAYED", function() if R.open then refresh() end end)
 AuctionIQ.On("TRADE_SKILL_CLOSE", function() R.open = nil; if R.onClose then R.onClose() end end)

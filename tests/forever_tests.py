@@ -398,6 +398,20 @@ check("and back to TSM's window", dockedTo("STUB.tsmFrame"))
 run('STUB.Fire("TRADE_SKILL_CLOSE"); STUB.tsmFrame:Hide(); STUB.tsmCB(false); STUB.RunTimers(); TradeSkillFrame:Hide()')
 check("closing TSM's window closes the docked tab", not A.Shell.IsShown())
 run("TSM_API.RegisterUICallback = nil")
+bg = L.eval("""(function()
+  local R = AuctionIQ.Recipes
+  local keep, n = R.Refresh, 0
+  STUB.RunTimers()
+  R.Refresh = function() n = n + 1; return nil end
+  local wasOpen = R.open
+  R.open = "Alchemy"; STUB.Fire("BAG_UPDATE_DELAYED"); STUB.Fire("BAG_UPDATE_DELAYED"); STUB.RunTimers()
+  local open = n
+  R.open = nil; STUB.Fire("BAG_UPDATE_DELAYED"); STUB.RunTimers()
+  R.Refresh, R.open = keep, wasOpen
+  return { open = open, closed = n - open }
+end)()""")
+check("after a craft the open profession is read again, so the Craft tab's counts follow without a scan",
+      bg.open == 1 and bg.closed == 0)
 
 print(f"\n{len(fails)} failed" if fails else "\nall Forever checks passed")
 sys.exit(1 if fails else 0)
