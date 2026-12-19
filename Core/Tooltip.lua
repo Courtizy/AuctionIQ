@@ -340,32 +340,42 @@ function AuctionIQ.TooltipShort(link)
 	end
 	local lines = { { "AuctionIQ", T.Color("muted", "Shift: breakdown"), nil, "accent" } }
 	local P = AuctionIQ.Prices
+	-- the sell chance reads all of TSM's records and groups: until login's warm-up has read them
+	-- (a few seconds), take the plain cut rather than stall the game on a hover, and nudge the warm-up
+	local L, G = AuctionIQ.Ledger, AuctionIQ.Groups
+	local warm = (not (L and L.Available()) or L.StatsReady()) and (not G or G.TSMReady())
+	if not warm then
+		if L and L.Available() and not L.StatsReady() and L.WarmStats then L.WarmStats() end
+		if G and not G.TSMReady() then G.WarmTSM() end
+	end
 	local value = P.Get("aiqvalue", link)
-	local ev = value and (id and AuctionIQ.Expect and AuctionIQ.Expect.Value(id, value) or value * AuctionIQ.AH_CUT)
+	local ev = value and (warm and id and AuctionIQ.Expect and AuctionIQ.Expect.Value(id, value) or value * AuctionIQ.AH_CUT)
 	if ev then table.insert(lines, { "Sells for, after cut", m(ev) })
 	else
 		local now = P.Get("aiqbuy", link)
 		if now then table.insert(lines, { "Buy price", m(now) }) end
 	end
 	local cost = P.Get("crafting", link)
+	local row, acc = AuctionIQ.CraftAccounts(id)
+	local conc = row and acc and acc == row.concAccounts
+	local mark = conc and (" " .. AuctionIQ.Window.ConcIcon(12)) or ""
 	if cost then
 		table.insert(lines, { "TSM crafting cost", m(cost) })
 		if ev then
-			local row, acc = AuctionIQ.CraftAccounts(id)
-			local conc = row and acc and acc == row.concAccounts
 			local profit = ev - cost
-			table.insert(lines, { "Profit", m(profit) .. (conc and (" " .. AuctionIQ.Window.ConcIcon(12)) or ""), profit >= 0 and "ok" or "bad" })
-			-- the one warning: selling what you hold beats crafting it
-			local cs = acc and AuctionIQ.CraftOrSell(acc)
-			if cs and cs.verdict == "sell" then
-				table.insert(lines, { "Selling your reagents beats crafting by", m(math.abs(cs.gain)), "bad", "gold" })
-			end
+			table.insert(lines, { "Profit", m(profit) .. mark, profit >= 0 and "ok" or "bad" })
 		end
+	elseif acc and acc.profit then
+		-- TSM hasn't priced this craft (it hasn't seen the recipe): the newest scan's profit a craft
+		table.insert(lines, { "Profit a craft, AuctionIQ scan", m(acc.profit) .. mark, acc.profit >= 0 and "ok" or "bad" })
+	end
+	-- the one warning: selling what you hold beats crafting it
+	local cs = acc and AuctionIQ.CraftOrSell(acc)
+	if cs and cs.verdict == "sell" then
+		table.insert(lines, { "Selling your reagents beats crafting by", m(math.abs(cs.gain)), "bad", "gold" })
 	end
 	-- how it posts, once TSM's groups are read (login's warm-up reads them a few seconds in)
-	local G = AuctionIQ.Groups
-	if G and not G.TSMReady() then G.WarmTSM()
-	elseif G and id and G.Path(id) then
+	if warm and G and id and G.Path(id) then
 		local ok, p = pcall(G.Prices, id)
 		if ok and p then
 			table.insert(lines, { "Posting, " .. (p.op or "?"), (p.post and p.normal) and (m(p.min or 0) .. " - " .. m(p.max or p.normal))

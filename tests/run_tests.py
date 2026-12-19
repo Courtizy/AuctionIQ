@@ -2646,6 +2646,26 @@ check("tooltip, short: at most five lines on TSM's numbers, the full breakdown n
       ts_[0] == ("AuctionIQ", "Shift: breakdown") and "Sells for, after cut" in tsl
       and not any(a.startswith("Your scan") or a.startswith("Break-even") or a.startswith("Worth to you") for a in tsl)
       and len(ts_) <= 6 and len(ts_) < len(tl))
+tw = L.eval("""(function()
+  local L, G, E, P = AuctionIQ.Ledger, AuctionIQ.Groups, AuctionIQ.Expect, AuctionIQ.Prices
+  local oR, oT, oV, oW, oG, oA = L.StatsReady, G.TSMReady, E.Value, L.WarmStats, P.Get, AuctionIQ.CraftAccounts
+  local out = { called = false }
+  L.StatsReady = function() return false end; G.TSMReady = function() return false end
+  E.Value = function() out.called = true; return 1 end
+  L.WarmStats = function() out.warmed = true end
+  AuctionIQ.TooltipForget(); local cold = AuctionIQ.TooltipShort("item:302")
+  out.coldSells = cold[2] and cold[2][1]
+  L.StatsReady, G.TSMReady, E.Value, L.WarmStats = oR, oT, oV, oW
+  -- TSM has no crafting cost: the scan's profit a craft shows instead
+  P.Get = function(kind, item) if kind == "crafting" then return nil end return oG(kind, item) end
+  AuctionIQ.CraftAccounts = function() local acc = { profit = 12345 }; return { concAccounts = {} }, acc, 0 end
+  local t = AuctionIQ.TooltipShort("item:302")
+  for _, l in ipairs(t) do if tostring(l[1]):find("AuctionIQ scan") then out.scanProfit = true end end
+  P.Get, AuctionIQ.CraftAccounts = oG, oA
+  return out end)()""")
+check("tooltip, short: before login's warm-up has read TSM's records, the plain cut, no stall, and the warm-up nudged",
+      not tw.called and tw.warmed and tw.coldSells == "Sells for, after cut")
+check("tooltip, short: a scanned craft TSM hasn't priced shows the scan's profit a craft", tw.scanProfit)
 tn = L.eval("""(function()
   local link0, on0 = STUB.tooltipLink, AuctionIQ.db.settings.tooltip; STUB.tooltipLink = "item:302"; AuctionIQ.db.settings.tooltip = true
   GameTooltip.lines = {}; STUB.shift = false; STUB.tooltipFn(GameTooltip); local short = #GameTooltip.lines
