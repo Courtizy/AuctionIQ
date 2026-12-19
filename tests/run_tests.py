@@ -2433,8 +2433,8 @@ wn = L.eval("""(function() local S = AuctionIQ.ScanUI; local old = AuctionIQ.Cra
   out.s3 = S.Suggest({ })
   return out end)()""")
 check("scan side card: one warning, only when it changes the call: an old scan first, then selling the reagents, then buying",
-      "13 hours old" in wn.stale and "beats crafting by" in plain(wn.sell) and "cheaper than making it" in plain(wn.buy)
-      and wn.none is None and "cheaper than making it" in plain(wn.sub))
+      "13 hours old" in wn.stale and "over crafting" in plain(wn.sell) and plain(wn.sell).startswith("Selling reagents +") and "under crafting" in plain(wn.buy)
+      and wn.none is None and "under crafting" in plain(wn.sub))
 check("scan side card: the suggestion is a week of sales, capped by what you can make (when you can make some)",
       wn.s1 == 5 and wn.s2 == 14 and wn.s3 == 1)
 # Alternatives: craft, sell the reagents, buy and relist, keep or do nothing, side by side on one basis

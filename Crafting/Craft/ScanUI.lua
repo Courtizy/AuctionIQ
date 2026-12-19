@@ -662,7 +662,8 @@ function SUI.DrawCard(c, d)
 		ch.hit.tip = x and x.tip or false
 		ch.hit:SetShown(x ~= nil and x.tip ~= nil)
 	end
-	c.warn:SetText(d.warn or "")
+	-- a caution sign before the warning (the dialog alert icon: in every edition)
+	c.warn:SetText(d.warn and ("|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:13:13:0:0|t " .. d.warn) or "")
 	c.warnBg:SetShown(d.warn ~= nil)
 	c.note:SetText(n == 0 and (d.note or "") or "")
 	local acts = d.actions or {}
@@ -1442,13 +1443,13 @@ function SUI.Warning(r, conc)
 	local M = AuctionIQ.FormatMoney
 	local age = r.at and time() - r.at
 	if age and age > SUI.STALE_HOURS * 3600 then
-		return string.format("Prices are from a scan %d hours old: scan again before you buy.", math.floor(age / 3600))
+		return string.format("Scan is %d hours old: scan again before buying", math.floor(age / 3600))
 	end
 	local acc = conc and r.concAccounts or r.accounts
 	local cs = acc and AuctionIQ.CraftOrSell(acc)
-	if cs and cs.verdict == "sell" then return "Selling your reagents beats crafting by " .. M(math.abs(cs.gain)) .. "." end
+	if cs and cs.verdict == "sell" then return "Selling reagents +" .. M(math.abs(cs.gain)) .. " over crafting" end
 	local save = r.bc and r.bc.save
-	if save and save > 0 then return "Buying one on the AH is " .. M(save) .. " cheaper than making it." end
+	if save and save > 0 then return "Buying on the AH " .. M(save) .. " under crafting" end
 	return nil
 end
 
