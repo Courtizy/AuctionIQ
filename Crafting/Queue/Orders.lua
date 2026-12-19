@@ -618,3 +618,17 @@ function O.FirstCrafts(sync)
 	end
 	return out
 end
+
+--- How many orders the last fetch found, for the Craft list's strip. Works none of them out.
+function O.Count()
+	local n = 0
+	for _ in pairs(O.cache) do n = n + 1 end
+	return n
+end
+
+--- How many first crafts the open profession has left, once that list is worked out; nil until then.
+function O.FirstCount()
+	local prof = AuctionIQ.OpenProfessionID and AuctionIQ.OpenProfessionID()
+	if first.list and first.prof == prof then return #first.list end
+	return nil
+end

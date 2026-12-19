@@ -69,58 +69,7 @@ function AuctionIQ.BreakEvenFor(id)
 end
 
 -- Lines are { left, right, right colour, left colour }. A left text starting with spaces is a
--- line item under the heading above it; four spaces is a detail under a line item.
-local function cutPct() return string.format("AH cut (%d%%)", math.floor((1 - AuctionIQ.AH_CUT) * 100 + 0.5)) end
-
--- A craft as a statement: revenue (sales, Multicraft, the cut), then reagents itemised, then profit.
-local function craftLines(lines, row, acc, at)
-	local T, m = AuctionIQ.Theme, AuctionIQ.FormatMoney
-	local isConc = acc == row.concAccounts
-	local how = acc.concentration and string.format("with Concentration (%d)", acc.concentration) or "without Concentration"
-	table.insert(lines, { "Crafting, per craft", T.Color("muted", how .. (at and date and date(", scan %H:%M", at) or "")) })
-	-- revenue, before the cut
-	-- the sale price (older scans didn't save it: then it's worked back from what you keep)
-	local cut = AuctionIQ.AH_CUT
-	local sales, mc = acc.sales or 0, acc.mcGold or 0
-	local made = math.floor((acc.made or 0) * 10 + 0.5) / 10
-	local items = (acc.made or 0) + (acc.extraItems or 0)
-	local price = acc.price or (acc.unit or 0) / cut
-	table.insert(lines, { string.format("  Sales, %g made at %s", made, m(price)), m(price * (acc.made or 0)) })
-	if mc ~= 0 then
-		table.insert(lines, { string.format("  Multicraft, +%.2f items on average", acc.extraItems or 0), "+" .. m(price * (acc.extraItems or 0)), "ok" })
-	end
-	local gross = price * items
-	table.insert(lines, { "  " .. cutPct(), m(-(gross * (1 - cut))), "bad" })
-	-- deposits lost to expiries and the gold tied up until it sells (Expect.Value)
-	local losses = gross * cut - (sales + mc)
-	if losses >= 1 then table.insert(lines, { "  Deposits and waiting to sell", m(-losses), "bad" }) end
-	table.insert(lines, { "  Revenue after cut", m(sales + mc), nil, "accent" })
-	-- reagents, itemised at what they cost you now: yours at what they'd sell for, the rest at the buy price
-	local book, rcost = AuctionIQ.ReagentBook(acc, { short = true })
-	table.insert(lines, { "  Reagents", m(-rcost), "bad" })
-	for k = 2, #book - 1 do
-		local l = book[k]
-		table.insert(lines, { "  " .. l[1], l[2], "muted", "muted" })
-	end
-	local res = acc.resGold or 0
-	if res ~= 0 then
-		table.insert(lines, { "  Resourcefulness, reagents saved", "+" .. m(res), "ok" })
-		table.insert(lines, { "  Reagents after savings", m(-(rcost - res)), "bad", "accent" })
-	end
-	acc = setmetatable({ profit = sales + mc + res - rcost }, { __index = acc })
-	-- the bottom line
-	local good = acc.profit >= 0 and "ok" or "bad"
-	table.insert(lines, { "Profit per craft", m(acc.profit), good })
-	if items > 0 then
-		table.insert(lines, { string.format("  Per item (%.2f a craft)", items), m(acc.profit / items), good })
-	end
-	if acc.avgConcentration and acc.avgConcentration > 0 then
-		table.insert(lines, { string.format("  Per Concentration point (%d)", acc.avgConcentration), m(acc.profit / acc.avgConcentration), good })
-	end
-	-- the lowest price that gets back what the reagents cost you: list under it and you lose gold
-	local be = isConc and row.concBreakEven or row.breakEven
-	if be then table.insert(lines, { "Break-even, each", m(be), "accent" }) end
-end
+-- line item under the heading above it.
 
 --- Craft or sell, live: crafting and selling the item (buying only the reagents you're short of)
 --- against selling the reagents you hold instead, at what they'd bring after the cut.
@@ -238,107 +187,66 @@ function AuctionIQ.CraftBook(acc, title)
 	return out, profit
 end
 
-local function craftOrSellLines(lines, acc)
-	for _, l in ipairs(AuctionIQ.CraftOrSellBook(acc)) do table.insert(lines, l) end
+--- Gold, short, as the tooltip and the Craft list show it: "1,140g", "96g", "85s"; signed puts a +
+--- on gains. Whole gold only (silver under a gold), so a column lines up and reads at a glance.
+function AuctionIQ.ShortMoney(c, signed)
+	local a = math.abs(c or 0)
+	local s
+	if a >= 10000 then
+		s = tostring(math.floor(a / 10000 + 0.5))
+		local k
+		repeat s, k = s:gsub("^(%d+)(%d%d%d)", "%1,%2") until k == 0
+		s = s .. "g"
+	else
+		s = math.floor(a / 100 + 0.5) .. "s"
+	end
+	return ((c or 0) < 0 and "-" or signed and "+" or "") .. s
 end
 
-function AuctionIQ.TooltipLines(link)
-	local lines = {}
-	local m = AuctionIQ.FormatMoney
-	if AuctionIQ.Unsellable(itemID(link)) then
-		return { { "AuctionIQ", AuctionIQ.Theme.Color("muted", "bound: can't go on the AH"), nil, "accent" } }
+-- A reagent as the breakdown names it: "Mycobloom ×5", its quality after.
+local function reagentShort(rg)
+	local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(rg.itemID)) or ("item " .. rg.itemID)
+	local q = rg.rank and rg.tiers and rg.tiers > 1 and (" " .. AuctionIQ.Window.QualityIcon(rg.rank, 12, rg.tiers)) or ""
+	return string.format("%s%s \195\151%g", name, q, math.floor((rg.n or 0) * 10 + 0.5) / 10)
+end
+
+--- Shift's breakdown of the newest scan's craft of an item, under the short form: break-even, each
+--- reagent at what it costs, what Concentration adds, and what Multicraft and Resourcefulness give
+--- back (shown off the cost, so negative). Adds nothing when the item isn't a scanned craft.
+local function breakdownLines(lines, row, acc)
+	local S = AuctionIQ.ShortMoney
+	if not (row and acc) then return end
+	local out = {}
+	local isConc = acc == row.concAccounts
+	local be = isConc and row.concBreakEven or row.breakEven
+	if be then out[#out + 1] = { "  Break-even, each", S(be), nil, "muted" } end
+	for _, rg in ipairs(acc.reagents or {}) do
+		if rg.itemID then out[#out + 1] = { "  " .. reagentShort(rg), rg.cost and S(rg.cost) or "-", nil, "muted" } end
 	end
-	local value = AuctionIQ.Prices.Get("aiqvalue", link)
-	local now, post = AuctionIQ.Prices.Get("aiqbuy", link), AuctionIQ.Prices.Get("aiqpost", link)
-	if value then
-		-- sale price, the cut, what you keep
-		table.insert(lines, { "AuctionIQ value", "" })
-		if now and post then
-			table.insert(lines, { "    Buy now (lowest listing)", m(now), "muted", "muted" })
-			table.insert(lines, { "    Post price", m(post), "muted", "muted" })
-			local lower = math.abs(value - math.min(now, post)) < 1
-			table.insert(lines, { lower and "  Sale price, the lower" or "  Sale price", m(value) })
-		else
-			table.insert(lines, { "  Sale price", m(value) })
-		end
-		table.insert(lines, { "  " .. cutPct(), m(-(value - value * AuctionIQ.AH_CUT)), "bad" })
-		table.insert(lines, { "  Value after cut", m(value * AuctionIQ.AH_CUT), "ok", "accent" })
-	elseif now then
-		table.insert(lines, { "AuctionIQ buy price", m(now) })
+	if isConc and row.concProfit and row.profit then
+		local pts = acc.avgConcentration or acc.concentration
+		out[#out + 1] = { pts and string.format("  Concentration, %d pts", pts) or "  Concentration", S(row.concProfit - row.profit, true), nil, "muted" }
 	end
-	-- the sell chance and posting rules read all of TSM's records and groups: until login's warm-up
-	-- has read them (a few seconds), say so rather than stall the game on a hover
-	local L = AuctionIQ.Ledger
-	local warm = (not (L and L.Available()) or L.StatsReady()) and (not AuctionIQ.Groups or AuctionIQ.Groups.TSMReady())
-	if warm then
-		for _, l in ipairs(AuctionIQ.Prices.ValueLines(itemID(link))) do table.insert(lines, l) end
-	else
-		table.insert(lines, { "  Sell chance and posting", AuctionIQ.Theme.Color("muted", "once TSM's records are read"), "muted", "muted" })
-		if L and L.Available() and L.WarmStats then L.WarmStats() end
-		if AuctionIQ.Groups and not AuctionIQ.Groups.TSMReady() then AuctionIQ.Groups.WarmTSM() end
-	end
-	local mk = AuctionIQ.Prices.Market(itemID(link))
-	if mk and mk.market then
-		table.insert(lines, { "Your AH scan", AuctionIQ.Theme.Color("muted", AuctionIQ.Scans.Age(mk.age) .. " old") })
-		table.insert(lines, { "  Market then", m(mk.market) })
-		if mk.avg7 and (mk.days or 0) > 1 then
-			local ch = mk.change7 and string.format("  %+.0f%% in 7 days", mk.change7 * 100) or ""
-			table.insert(lines, { "  7-day average" .. ch, m(mk.avg7), "muted", mk.change7 and (mk.change7 >= 0 and "ok" or "bad") or "muted" })
-		end
-		if mk.qty then table.insert(lines, { "  Listed now", tostring(mk.qty), "muted", "muted" }) end
-	end
-	local oeR, oeG = AuctionIQ.Prices.Get("oerealm", link), AuctionIQ.Prices.Get("oeregion", link)
-	if not (oeR or oeG) then
-		local oe = AuctionIQ.Prices.Oribos(itemID(link))
-		if oe then oeR, oeG = oe.market, oe.region end
-	end
-	if oeR or oeG then
-		table.insert(lines, { "Oribos Exchange", "" })
-		if oeR then table.insert(lines, { "  Realm", m(oeR), "muted", "muted" }) end
-		if oeG then table.insert(lines, { "  Region", m(oeG), "muted", "muted" }) end
-	end
-	-- how AuctionIQ will post it: its group's operation and prices
-	local id = itemID(link)
-	local path = warm and id and AuctionIQ.Groups and AuctionIQ.Groups.Path(id)
-	if path then
-		local ok, p = pcall(AuctionIQ.Groups.Prices, id)
-		if ok and p then
-			table.insert(lines, { "Posting", AuctionIQ.Theme.Color("muted", (p.op or "?") .. (p.post and "" or ", doesn't post") .. ", " .. path) })
-			if p.post and p.normal then
-				table.insert(lines, { "  Min / normal / max", m(p.min or 0) .. " / " .. m(p.normal) .. " / " .. m(p.max or p.normal), "muted" })
-			end
-			if p.maxExpires and p.maxExpires > 0 and AuctionIQ.Ledger and AuctionIQ.Ledger.Available() then
-				local n = AuctionIQ.Ledger.NumExpires(id)
-				table.insert(lines, { "  Expired since it last sold", string.format("%d of %d", n, p.maxExpires), n >= p.maxExpires and "bad" or "muted" })
-			end
-		end
-	end
-	local row, acc, at = AuctionIQ.CraftAccounts(itemID(link))
-	if row and acc and acc.profit then
-		craftLines(lines, row, acc, at)
-		craftOrSellLines(lines, acc)
-	else
-		local profit = AuctionIQ.Prices.CraftProfit(link)
-		if profit then
-			local word = profit >= 0 and "Craft profit" or "Craft loss"
-			table.insert(lines, { word, m(profit), profit >= 0 and "ok" or "bad" })
-		end
-	end
-	return lines
+	local back = (acc.mcGold or 0) + (acc.resGold or 0)
+	if back >= 1 then out[#out + 1] = { "  Multicraft + Resourcefulness", S(-back), "ok", "muted" } end
+	if not out[1] then return end
+	lines[#lines + 1] = { " ", " " }
+	lines[#lines + 1] = { "Breakdown", "", nil, "muted" }
+	for i = 1, #out do lines[#lines + 1] = out[i] end
 end
 
 --- The tooltip's short form, the default: four lines on TSM's numbers. What one sells for after the
 --- AH cut, TSM's cost to make it (its cheapest reagent mix, with Resourcefulness and Multicraft),
 --- the profit between them (the Concentration mark when the newest scan's best craft of it uses
 --- Concentration), and how it posts. One warning only when selling the reagents you hold beats
---- crafting. The full breakdown (TooltipLines) is on Shift.
-function AuctionIQ.TooltipShort(link)
-	local T, m = AuctionIQ.Theme, AuctionIQ.FormatMoney
+--- crafting. Shift adds the breakdown (TooltipBreakdown).
+function AuctionIQ.TooltipShort(link, full)
+	local T, m = AuctionIQ.Theme, AuctionIQ.ShortMoney
 	local id = itemID(link)
 	if AuctionIQ.Unsellable(id) then
 		return { { "AuctionIQ", T.Color("muted", "bound: can't go on the AH"), nil, "accent" } }
 	end
-	local lines = { { "AuctionIQ", T.Color("muted", "Shift: breakdown"), nil, "accent" } }
+	local lines = { { "AuctionIQ", full and "" or T.Color("muted", "Shift: breakdown"), nil, "accent" } }
 	local P = AuctionIQ.Prices
 	-- the sell chance reads all of TSM's records and groups: until login's warm-up has read them
 	-- (a few seconds), take the plain cut rather than stall the game on a hover, and nudge the warm-up
@@ -350,24 +258,24 @@ function AuctionIQ.TooltipShort(link)
 	end
 	local value = P.Get("aiqvalue", link)
 	local ev = value and (warm and id and AuctionIQ.Expect and AuctionIQ.Expect.Value(id, value) or value * AuctionIQ.AH_CUT)
-	if ev then table.insert(lines, { "Sells for, after cut", m(ev) })
+	if ev then table.insert(lines, { "Sells for, after cut", m(ev), nil, "muted" })
 	else
 		local now = P.Get("aiqbuy", link)
-		if now then table.insert(lines, { "Buy price", m(now) }) end
+		if now then table.insert(lines, { "Buy price", m(now), nil, "muted" }) end
 	end
 	local cost = P.Get("crafting", link)
 	local row, acc = AuctionIQ.CraftAccounts(id)
 	local conc = row and acc and acc == row.concAccounts
 	local mark = conc and (" " .. AuctionIQ.Window.ConcIcon(12)) or ""
 	if cost then
-		table.insert(lines, { "TSM crafting cost", m(cost) })
+		table.insert(lines, { "TSM crafting cost", m(cost), nil, "muted" })
 		if ev then
 			local profit = ev - cost
-			table.insert(lines, { "Profit", m(profit) .. mark, profit >= 0 and "ok" or "bad" })
+			table.insert(lines, { "Profit", m(profit, true) .. mark, profit >= 0 and "ok" or "bad", "muted" })
 		end
 	elseif acc and acc.profit then
 		-- TSM hasn't priced this craft (it hasn't seen the recipe): the newest scan's profit a craft
-		table.insert(lines, { "Profit a craft, AuctionIQ scan", m(acc.profit) .. mark, acc.profit >= 0 and "ok" or "bad" })
+		table.insert(lines, { "Profit a craft, AuctionIQ scan", m(acc.profit, true) .. mark, acc.profit >= 0 and "ok" or "bad", "muted" })
 	end
 	-- the one warning: selling what you hold beats crafting it
 	local cs = acc and AuctionIQ.CraftOrSell(acc)
@@ -378,14 +286,20 @@ function AuctionIQ.TooltipShort(link)
 	if warm and G and id and G.Path(id) then
 		local ok, p = pcall(G.Prices, id)
 		if ok and p then
-			table.insert(lines, { "Posting, " .. (p.op or "?"), (p.post and p.normal) and (m(p.min or 0) .. " - " .. m(p.max or p.normal))
-				or T.Color("muted", "doesn't post") })
+			table.insert(lines, { "Posting, " .. (p.op or "?"), (p.post and p.normal) and (m(p.min or 0) .. " \226\128\147 " .. m(p.max or p.normal))
+				or T.Color("muted", "doesn't post"), nil, "muted" })
 		end
 	end
+	-- Shift: the same lines, then the scan's breakdown of the craft
+	if full then breakdownLines(lines, row, acc) end
 	-- nothing to say but the header: leave the tooltip alone
 	if #lines == 1 then return {} end
 	return lines
 end
+
+--- Shift's form: the short form's lines, then the breakdown (break-even, reagents, Concentration,
+--- Multicraft and Resourcefulness). The long statement (TooltipLines) stays for the Craft card's hovers.
+function AuctionIQ.TooltipBreakdown(link) return AuctionIQ.TooltipShort(link, true) end
 
 -- The game asks for an item's tooltip again and again while it's shown (each refresh of a bag slot,
 -- the comparison tooltips, Shift), so the last item's lines are kept for a moment and drawn again
@@ -404,7 +318,7 @@ local function onItemTooltip(tooltip)
 	if tipLines and link == tipLink and full == tipFull and now - tipAt < TIP_TTL then
 		lines = tipLines
 	else
-		lines = full and AuctionIQ.TooltipLines(link) or AuctionIQ.TooltipShort(link)
+		lines = full and AuctionIQ.TooltipBreakdown(link) or AuctionIQ.TooltipShort(link)
 		tipLink, tipFull, tipAt, tipLines = link, full, now, lines
 	end
 	local T = AuctionIQ.Theme

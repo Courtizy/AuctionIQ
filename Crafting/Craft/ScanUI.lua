@@ -19,10 +19,33 @@ local SIDE = 270 -- the Recipes views' side panel (the Craft page's Next Move pa
 -- window's edge, both from y -48 to 6 above the bottom. TWR is the table's width inside its card.
 local GUT = 6
 local CARD_H = N * H + 28
-local TWR = W - SIDE - 3 * GUT - 10 -- the Recipes table's width beside it
+local TWR = W - SIDE - 3 * GUT - 10 -- the Work orders and First crafts tables' width beside it
+-- The Craft list (Recipes) is the narrow window beside the profession window: a strip with
+-- Concentration and the other two lists, the list, the selected recipe's card under it, and a
+-- footer with the status and Scan. Work orders and First crafts keep the wide window above.
+local NW, NR = 430, 12 -- its width and rows
+local TWN = NW - 2 * GUT - 10 -- its table's width inside the card
+local STRIP_Y, STRIP_H = -32, 24
+local LY = STRIP_Y - STRIP_H - GUT -- the list card's top
+local NCARD_H = NR * H + 28
+local PANEL_H = 216 -- the card under the list
+local CY = LY - NCARD_H - GUT -- its top
+local FOOT_Y = CY - PANEL_H - GUT
+local NH = -FOOT_Y + 28
+local WH = 48 + CARD_H + GUT + DETAIL -- the wide window's height
+local cardN, sbWide, sbNarrow -- the narrow card and the two lists' scroll bars
 local offset, data = 0, {}
 local scrollBar
 local mode = "recipes"
+--- How many rows the list showing has.
+local function shownRows() return mode == "recipes" and NR or N end
+--- Size the window, only when that changes, and place the docked windows again around it.
+local function resize(w, h)
+	if not (frame and frame.SetSize) then return end
+	if frame.GetWidth and frame:GetWidth() == w and frame:GetHeight() == h then return end
+	frame:SetSize(w, h)
+	if frame.IsShown and frame:IsShown() and AuctionIQ.Window.Arrange then AuctionIQ.Window.Arrange() end
+end
 local selected -- recipeID of the selected recipe
 local qty -- how many the card queues: nil until you step it, then the suggestion (SUI.Suggest) is used
 local tables, heads = {}, {}
@@ -31,10 +54,10 @@ local tables, heads = {}, {}
 local COLS = {
 	-- the Recipes list: only what picks a craft. Profit is the best pick's, with or without
 	-- Concentration (marked), gold a day is that profit times what sells a day, and Make is how many
-	-- you can make now. The selected row's numbers are on the side card. Every column ends by x 534,
-	-- clear of the scroll bar at the table's right edge (TWR + 4)
-	craft = { { "Recipe", 12, 262, "name" }, { "Profit", 278, 92, "bestProfit" }, { "Gold/day", 374, 96, "perDay" },
-		{ "Make", 474, 60, "bestCan" } },
+	-- you can make now. The selected row's numbers are on the card under it. Every column ends by
+	-- x 400, clear of the scroll bar at the narrow table's right edge (TWN + 4)
+	craft = { { "Recipe", 12, 196, "name" }, { "Profit", 212, 70, "bestProfit" }, { "Gold/day", 286, 70, "perDay" },
+		{ "Make", 360, 40, "bestCan" } },
 	-- like CraftSim's: who it's for, rewards, profit, what your reagents cost and the Concentration it takes
 	orders = { { "Recipe", 62, 150, "name" }, { "Customer", 216, 80, "from", "LEFT" }, { "Reagents", 300, 64, "reagentsPct" },
 		{ "Profit", 368, 96, "profit" }, { "", 468, 66, "concentration" } },
@@ -79,6 +102,8 @@ local function money(c)
 	if not c then return AuctionIQ.Theme.Color("muted", "-") end
 	return AuctionIQ.Theme.Color(c >= 0 and "ok" or "bad", AuctionIQ.FormatMoney(c))
 end
+-- Gold, short, for the list's cells (Core/Tooltip.lua): "+412g", "1,988g", "85s"
+local function shortGold(c, signed) return AuctionIQ.ShortMoney(c, signed) end
 
 --- The queue entry for one of a scanned recipe's two crafts, exactly as the scan found it: the
 --- plain craft, or (conc) the Concentration craft, with the reagents the scan picked. A scan saved
@@ -450,9 +475,21 @@ function SUI.SortBy(key)
 	return SUI.Refresh()
 end
 
+-- A plain link-like button on the strip: its text, clickable, sized to it.
+local function stripLink(parent, fn, tip)
+	local Wd = AuctionIQ.Window
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(90, STRIP_H - 4)
+	b.text = Wd.OneLine(Wd.Text(b, 0, -4, 90, "RIGHT", "GameFontHighlightSmall"))
+	b:SetScript("OnClick", fn)
+	b:SetScript("OnEnter", function(self) Wd.Tooltip(self, tip) end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return b
+end
+
 local function build()
 	local Wd, T = AuctionIQ.Window, AuctionIQ.Theme
-	frame = Wd.New("AuctionIQScan", "Crafting", W, 48 + CARD_H + GUT + DETAIL)
+	frame = Wd.New("AuctionIQScan", "Crafting", NW, NH)
 	local x = -26
 	local function barButton(label, width, fn)
 		local b = T.Button(frame.bar, label, width, 18)
@@ -461,7 +498,8 @@ local function build()
 		x = x - width - 4
 		return b
 	end
-	-- Recipes: Fill queue from the scan, its plan shown on hover first. Orders and first crafts: queue them all.
+	-- Work orders and First crafts: Queue all, the way back to the Craft list, Scan and Claim next on
+	-- the title bar. The Craft list has its own strip and footer instead.
 	SUI.allButton = barButton("Queue all", 72, function()
 		local added
 		if mode == "recipes" then added = SUI.Fill() ~= nil else added = SUI.QueueAll() > 0 end
@@ -472,16 +510,42 @@ local function build()
 	SUI.allButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	SUI.firstButton = barButton("First crafts", 86, function() setMode("first") end)
 	SUI.ordersButton = barButton("Work orders", 90, function() setMode("orders") end)
-	barButton("Scan", 50, function() SUI.Start() end)
+	SUI.listButton = barButton("Craft list", 70, function() setMode("recipes") end)
+	SUI.scanButton = barButton("Scan", 50, function() SUI.Start() end)
 	-- Work orders: one button that walks the orders: claim, craft, turn in, next order
 	SUI.nextButton = barButton("Claim next", 100, function() SUI.Next() end)
 	SUI.nextButton:SetScript("OnEnter", function(self) Wd.Tooltip(self, SUI.NextLines()) end)
 	SUI.nextButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	status = Wd.Text(frame, 12, -31, W - 24) -- centred between the title bar and the table card
+	status = Wd.Text(frame, 12, -31, W - 24) -- the wide window: between the title bar and the table card
+	-- the Craft list's strip: Concentration now / most, and the other two lists with their counts
+	SUI.strip = T.BorderCard(frame, GUT, STRIP_Y, NW - 2 * GUT, STRIP_H)
+	SUI.concText = Wd.OneLine(Wd.Text(frame, GUT + 8, STRIP_Y - 6, 160, "LEFT", "GameFontHighlightSmall"))
+	SUI.stripFirst = stripLink(frame, function() setMode("first") end,
+		{ { "First crafts" }, { T.Color("muted", "Recipes that still give their first-craft knowledge point, and what each point costs.") } })
+	SUI.stripFirst:SetPoint("TOPRIGHT", -GUT - 8, STRIP_Y - 2)
+	SUI.stripDot = Wd.Text(frame, 0, 0, 12, "CENTER", "GameFontDisableSmall")
+	SUI.stripDot:ClearAllPoints(); SUI.stripDot:SetPoint("RIGHT", SUI.stripFirst, "LEFT", 0, 0)
+	SUI.stripDot:SetText("·")
+	SUI.stripOrders = stripLink(frame, function() setMode("orders") end,
+		{ { "Work orders" }, { T.Color("muted", "Every order the game lists, with what it really pays.") } })
+	SUI.stripOrders:SetPoint("RIGHT", SUI.stripDot, "LEFT", 0, 0)
+	-- the footer: the status, and Fill queue and Scan
+	SUI.footFill = T.Button(frame, "Fill queue", 80, 20)
+	SUI.footFill:SetPoint("TOPRIGHT", -GUT, FOOT_Y - 2)
+	SUI.footFill:SetScript("OnClick", function()
+		if SUI.Fill() ~= nil and not AuctionIQ.Window.InTabs("queue") then AuctionIQ.QueueUI.Show() end
+	end)
+	SUI.footFill:SetScript("OnEnter", function(self) Wd.Tooltip(self, SUI.AllLines()) end)
+	SUI.footFill:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	SUI.footScan = T.Button(frame, "Scan", 50, 20)
+	SUI.footScan:SetPoint("RIGHT", SUI.footFill, "LEFT", -4, 0)
+	SUI.footScan:SetScript("OnClick", function() SUI.Start() end)
 	for m, cols in pairs(COLS) do
+		local narrow = m == "craft"
+		local ty = narrow and LY - 6 or -54 -- the rows' top, 6 under the card's
 		local blank = {}
 		for j, c in ipairs(cols) do blank[j] = { "", c[2], c[3], c[5] } end
-		tables[m] = Wd.Table(frame, blank, N, -54, H, click, hover, TWR)
+		tables[m] = Wd.Table(frame, blank, narrow and NR or N, ty, H, click, hover, narrow and TWN or TWR)
 		if m == "orders" then
 			-- a Claim button at the start of each order's row
 			for i, r in ipairs(tables[m]) do
@@ -503,9 +567,9 @@ local function build()
 		heads[m] = {}
 		for j, c in ipairs(cols) do
 			local hb = CreateFrame("Button", nil, frame)
-			hb:SetPoint("TOPLEFT", c[2], -52)
+			hb:SetPoint("TOPLEFT", c[2], ty + 2)
 			hb:SetSize(c[3], 16)
-			hb.text = Wd.OneLine(Wd.Text(frame, c[2], -54, c[3], c[5] or (j == 1 and "LEFT" or "RIGHT"), "GameFontDisableSmall"))
+			hb.text = Wd.OneLine(Wd.Text(frame, c[2], ty, c[3], c[5] or (j == 1 and "LEFT" or "RIGHT"), "GameFontDisableSmall"))
 			hb:SetScript("OnClick", function() SUI.SortBy(c[4]) end)
 			hb:SetScript("OnEnter", function(self) local tip = { { "Sort by " .. (NAMES[c[4]] or c[1]) } }
 				tip[#tip + 1] = { T.Color("muted", "Click again to flip it.") }
@@ -514,16 +578,12 @@ local function build()
 			hb.key, hb.label = c[4], c[1]
 			heads[m][j] = hb
 		end
-	end
-	-- the table on its own dark card, as the design draws it; each row a hairline under it and the
-	-- selected one an accent bar on its left
-	SUI.tableCard = T.BorderCard(frame, GUT, -48, TWR + 10, CARD_H)
-	for _, rows in pairs(tables) do
-		for i, r in ipairs(rows) do
-			local ry = -54 - i * H
+		-- each row a hairline under it and the selected one an accent bar on its left
+		for i, r in ipairs(tables[m]) do
+			local ry = ty - i * H
 			local line = frame:CreateTexture(nil, "BACKGROUND", nil, 3)
 			line:SetPoint("TOPLEFT", 7, ry + 3 - H)
-			line:SetSize(TWR + 8, T.Px(frame))
+			line:SetSize((narrow and TWN or TWR) + 8, T.Px(frame))
 			line:SetColorTexture(0, 0, 0, 0.6)
 			r.line = line
 			local mark = frame:CreateTexture(nil, "ARTWORK")
@@ -534,20 +594,27 @@ local function build()
 			r.mark = mark
 		end
 	end
-	scrollBar = Wd.ScrollBar(frame, W - 8, -70, N * H)
+	-- the table on its own dark card, as the design draws it (moved to the list showing)
+	SUI.tableCard = T.BorderCard(frame, GUT, LY, TWN + 10, NCARD_H)
+	sbWide = Wd.ScrollBar(frame, TWR + 4, -70, N * H)
+	sbNarrow = Wd.ScrollBar(frame, TWN + 4, LY - 22, NR * H)
+	scrollBar = sbNarrow
 	SUI.scrollBar = scrollBar
-	-- The selected recipe, in a side panel right of the list (the Craft page's Next Move panel):
-	-- what it makes and costs at today's prices, its reagents at what they cost you, craft or sell,
-	-- and the Queue buttons, with a quantity stepper on the card
+	-- Work orders and First crafts: the selected row in a side panel right of the list
 	detail = Wd.SidePanel(frame, SIDE, CARD_H, { rows = 5, srows = 7, buttons = 4,
-		onAction = function(self) self.run(self) end, stepper = function(d) SUI.SetQty(SUI.Qty() + d) end })
+		onAction = function(self) self.run(self) end })
 	detail:SetPoint("TOPLEFT", W - SIDE - GUT, -48)
+	-- the Craft list: the selected recipe on a card under the list, Queue with a quantity stepper
+	cardN = Wd.SidePanel(frame, NW - 2 * GUT, PANEL_H, { rows = 5, srows = 0, buttons = 2,
+		onAction = function(self) self.run(self) end, stepper = function(d) SUI.SetQty(SUI.Qty() + d) end })
+	cardN:SetPoint("TOPLEFT", GUT, CY)
 	SUI.BuildDetails()
 	frame:EnableMouseWheel(true)
 	frame:SetScript("OnMouseWheel", function(_, d)
-		offset = math.max(0, math.min(math.max(0, #data - N), offset - d * 3))
+		local n = shownRows()
+		offset = math.max(0, math.min(math.max(0, #data - n), offset - d * 3))
 		SUI.Refresh()
-		scrollBar:Set(offset, N, #data)
+		scrollBar:Set(offset, n, #data)
 	end)
 	T.Fonts(frame)
 	Wd.Attach("scan", frame)
@@ -556,7 +623,7 @@ end
 -- Details: one item, over the list -----------------------------------------------------------------
 local details -- the Details view, over the table while it's on
 local detailsOn = false
-local DW, DH = TWR + 10, N * H + 28 -- the table card's size: the view covers it exactly
+local DW, DH = TWR + 10, CARD_H -- the view opens right of the list and its card, and the window widens for it
 local GAP, PAD = 6, 10
 
 -- A section card of the Details view: a heading, a verdict line and label / value rows.
@@ -605,7 +672,7 @@ end
 function SUI.BuildDetails()
 	local Wd, T = AuctionIQ.Window, AuctionIQ.Theme
 	details = CreateFrame("Frame", nil, frame)
-	details:SetPoint("TOPLEFT", 6, -48)
+	details:SetPoint("TOPLEFT", NW, LY)
 	details:SetSize(DW, DH)
 	details:SetFrameLevel((frame.GetFrameLevel and frame:GetFrameLevel() or 1) + 20)
 	details:EnableMouse(true) -- the list under it takes no clicks
@@ -659,7 +726,7 @@ local function renderDetails()
 	local live = mode == "recipes" and detailsOn and cur and cur.recipeID == selected and not cur.order and not A.Classic()
 	local d = live and A.Details(SUI.Qty(), selectedRow()) or nil
 	details:SetShown(d ~= nil)
-	if scrollBar and scrollBar.SetShown then scrollBar:SetShown(d == nil) end
+	if mode == "recipes" then resize(d and (NW + DW + GUT) or NW, NH) end
 	if not d then return nil end
 	local T = AuctionIQ.Theme
 	details.title:SetText(T.Color("accent", d.title) .. T.Color("muted", "  details"))
@@ -704,20 +771,40 @@ local function showTable()
 			hb.text:SetText(not on and "" or sorted and T.Color("accent", label .. (SORT[m].asc and " ^" or " v")) or label)
 		end
 	end
-	if SUI.allButton then SUI.allButton:SetText(mode == "recipes" and "Fill queue" or "Queue all") end
+	local narrow = mode == "recipes"
+	-- the Craft list is the narrow window, Work orders and First crafts the wide one
+	-- (with Details open the Craft list is wider: renderDetails sizes it)
+	if not narrow then resize(W, WH) end
+	for _, b in ipairs({ SUI.allButton, SUI.firstButton, SUI.ordersButton, SUI.listButton, SUI.scanButton }) do
+		if b and b.SetShown then b:SetShown(not narrow) end
+	end
 	if SUI.nextButton then SUI.nextButton:SetShown(mode == "orders"); SUI.UpdateNext() end
 	for m, b in pairs({ orders = SUI.ordersButton, first = SUI.firstButton }) do
 		if b and b.SetAlpha then b:SetAlpha(mode == m and 1 or 0.65) end
 	end
-	if scrollBar and scrollBar.SetX then scrollBar:SetX(TWR + 4) end
-	if SUI.tableCard then SUI.tableCard:Place(6, -48, TWR + 10, N * H + 28) end
+	for _, o in ipairs({ SUI.concText, SUI.stripOrders, SUI.stripDot, SUI.stripFirst, SUI.footFill, SUI.footScan }) do
+		if o and o.SetShown then o:SetShown(narrow) end
+	end
+	if SUI.strip then SUI.strip:Visible(narrow) end
+	if status and status.ClearAllPoints then
+		status:ClearAllPoints()
+		if narrow then status:SetPoint("TOPLEFT", GUT + 4, FOOT_Y - 6); status:SetWidth(NW - 2 * GUT - 150)
+		else status:SetPoint("TOPLEFT", 12, -31); status:SetWidth(W - 24) end
+	end
+	if cardN and not narrow then cardN:Hide() end
+	if detail and narrow then detail:Hide() end
+	-- one scroll bar for the list showing
+	local other = narrow and sbWide or sbNarrow
+	if other then other:Set(0, 1, 0) end
+	scrollBar = narrow and sbNarrow or sbWide
+	SUI.scrollBar = scrollBar
+	if SUI.tableCard then
+		if narrow then SUI.tableCard:Place(GUT, LY, TWN + 10, NCARD_H) else SUI.tableCard:Place(GUT, -48, TWR + 10, CARD_H) end
+	end
 	for m, rows in pairs(tables) do
 		local on = m == listKey()
 		for _, r in ipairs(rows) do
-			if r.line then
-				r.line:SetShown(on)
-				r.line:SetWidth(TWR + 8)
-			end
+			if r.line then r.line:SetShown(on) end
 			if r.mark then r.mark:Hide() end
 		end
 	end
@@ -1032,8 +1119,8 @@ local function refreshLists()
 		list = keep
 	end
 	data = sortRows(list, SORT[mode].key, SORT[mode].asc) -- mode is orders or first here
-	offset = math.max(0, math.min(offset, #data - N))
-	scrollBar:Set(offset, N, #data)
+	offset = math.max(0, math.min(offset, #data - shownRows()))
+	scrollBar:Set(offset, shownRows(), #data)
 	if mode == "orders" then
 		local pays, kp = 0, 0
 		for _, d in ipairs(data) do
@@ -1173,7 +1260,6 @@ function SUI.RecipePanel(r, n)
 	local dash = T.Color("muted", "-")
 	n = n or qty or SUI.Suggest(r)
 	local conc = usesConc(r)
-	local best = conc and r.concProfit or r.profit
 	local can = r.bestCan
 	if can == nil then can = conc and r.canMakeConc or r.canMake end
 	local units = r.dailyUnits or r.soldPerDay
@@ -1181,7 +1267,7 @@ function SUI.RecipePanel(r, n)
 	local concBook = r.concAccounts and AuctionIQ.CraftBook(r.concAccounts, "With Concentration") or nil
 	local plainBook = r.accounts and AuctionIQ.CraftBook(r.accounts, "Without Concentration") or nil
 	local rows = {
-		{ "With Concentration", r.concProfit and money(r.concProfit) or dash, tip = concBook },
+		{ "Profit with Concentration", r.concProfit and money(r.concProfit) or dash, tip = concBook },
 		{ "Without", r.profit and money(r.profit) or dash, tip = plainBook },
 		{ "Each Concentration point", r.gainPerPoint and M(r.gainPerPoint) or dash,
 			tip = { { "Each Concentration point" }, { T.Color("muted", "What a point adds over the plain craft, after Ingenuity's refunds.") } } },
@@ -1191,15 +1277,17 @@ function SUI.RecipePanel(r, n)
 	}
 	local warn = SUI.Warning(r)
 	local sub = warn and T.Color("gold", warn) or T.Color("muted", conc and "Best with Concentration." or "Best without Concentration.")
-	local figures = { figure("PROFIT", best, conc and concBook or plainBook, (best or 0) >= 0 and "ok" or "bad"),
-		figure("GOLD A DAY", r.perDay, AuctionIQ.AdvisorUI and AuctionIQ.AdvisorUI.PerDayTip and AuctionIQ.AdvisorUI.PerDayTip(r) or nil) }
 	local function act(withConc)
 		local ok, why = SUI.ScanEntry(r, withConc)
 		local label = string.format("Queue %d", n)
 		local tip = (withConc and "Adds the Concentration craft" or "Adds the plain craft")
 			.. string.format(", with the reagents the scan picked. %d is a week of sales, capped by what you can make now; the arrows change it.", SUI.Suggest(r))
 		local shortID = withConc and (r.shortConc or r.shortItem) or r.shortItem
-		if can and can < n then
+		if can == 0 then
+			-- none now: queue them all and buy the reagents (the Shopping list has them)
+			label = string.format("Queue %d, buy reagents", n)
+			tip = tip .. " You don't have the reagents for any now; the Shopping list has them."
+		elseif can and can < n then
 			label = string.format("Queue %d · Max %d", n, can)
 			local nm = shortID and C_Item.GetItemNameByID and C_Item.GetItemNameByID(shortID)
 			tip = tip .. " You have the reagents for " .. can .. " of the " .. n .. " now"
@@ -1209,8 +1297,9 @@ function SUI.RecipePanel(r, n)
 			off = not ok and (why:sub(1, 1):upper() .. why:sub(2) .. ".") or nil,
 			run = function() return SUI.QueueSelected(withConc, n, r) end }
 	end
+	-- no big figures: the list beside it already shows profit and gold a day, as the render draws it
 	return { kicker = "CRAFT IT?", title = r.name or "?", item = (conc and r.concItem) or r.item or false, sub = sub,
-		figures = figures, rows = rows, act = act,
+		rows = rows, act = act,
 		actions = { act(conc), { label = "Details", tip = "Break-even, a price check, whether it will sell and what drives the cost.",
 			run = function() return SUI.SetDetails(true) end } } }
 end
@@ -1278,12 +1367,34 @@ function SUI.LiveCard(recipeID, n)
 	return ok and row and SUI.RecipePanel(row, n) or nil
 end
 
+--- The Craft list's strip: Concentration now / most for the open profession, and how many work
+--- orders and first crafts there are (each a link to that list). Sets text only when it changes.
+local stripSaid = {}
+local function say(fs, key, text)
+	if stripSaid[key] ~= text then stripSaid[key] = text; fs:SetText(text) end
+end
+function SUI.DrawStrip()
+	if not SUI.concText then return end
+	local T, Wd = AuctionIQ.Theme, AuctionIQ.Window
+	local profID = AuctionIQ.OpenProfessionID() or SUI.prof
+	local prof = profID and AuctionIQ.Me().professions[profID]
+	local now, most
+	if prof then now, most = AuctionIQ.ConcentrationNow(prof) end
+	say(SUI.concText, "conc", now and (Wd.ConcIcon(14) .. " " .. now .. T.Color("muted", " / " .. most)) or T.Color("muted", "No Concentration seen yet"))
+	local O = AuctionIQ.Orders
+	local no, nf = O and O.Count and O.Count() or 0, O and O.FirstCount and O.FirstCount()
+	say(SUI.stripOrders.text, "orders", T.Color("accent", no > 0 and ("Orders " .. no) or "Orders"))
+	say(SUI.stripFirst.text, "first", T.Color("accent", nf and ("First crafts " .. nf) or "First crafts"))
+	return SUI.concText:GetText(), SUI.stripOrders.text:GetText(), SUI.stripFirst.text:GetText()
+end
+
 -- The selected row's card, for the list showing.
 local function renderDetail()
 	if not detail then return end
 	local T = AuctionIQ.Theme
 	local d
 	if mode == "recipes" then
+		SUI.DrawStrip()
 		local sr = selectedRow()
 		d = sr and SUI.RecipePanel(sr) or SUI.LiveCard(selected, qty)
 	else
@@ -1296,9 +1407,10 @@ local function renderDetail()
 		d = { kicker = ask, title = T.Color("muted", mode == "recipes" and "Pick a recipe" or "Pick a row"),
 			note = T.Color("muted", "Click a row to see the numbers that answer it.") }
 	end
-	AuctionIQ.Measure("craft redraw: side card, draw", AuctionIQ.Window.DrawSidePanel, detail, d)
+	local panel = mode == "recipes" and cardN or detail
+	AuctionIQ.Measure("craft redraw: side card, draw", AuctionIQ.Window.DrawSidePanel, panel, d)
 	SUI.lastPanel = d
-	SUI.lastDetail = detail
+	SUI.lastDetail = panel
 end
 SUI.RenderPanel = function() renderDetail() end
 SUI.RenderDetail = renderDetail
@@ -1403,8 +1515,7 @@ end
 function SUI.Draw()
 	if not frame then return {} end
 	SUI.drawnSel = selected
-	if mode ~= "recipes" then status:SetWidth(W - 24); renderDetails(); return refreshLists() end
-	status:SetWidth(W - 24 - (SUI.ShowViews and SUI.viewsWidth or 0))
+	if mode ~= "recipes" then renderDetails(); return refreshLists() end
 	local rows = showTable()
 	local T = AuctionIQ.Theme
 	local profID = AuctionIQ.OpenProfessionID() or SUI.prof
@@ -1453,8 +1564,8 @@ function SUI.Draw()
 	if t0 then AuctionIQ.MeasureAdd("craft redraw: rows" .. (fresh and "" or " (worked out)"), debugprofilestop() - t0) end
 	SUI.waiting = waiting
 	if waiting > 0 then SUI.FinishRows() end
-	offset = math.max(0, math.min(offset, #data - N))
-	scrollBar:Set(offset, N, #data)
+	offset = math.max(0, math.min(offset, #data - shownRows()))
+	scrollBar:Set(offset, shownRows(), #data)
 	if not AuctionIQ.Scan.IsRunning() then
 		local age = s and time() - s.at
 		local ago = age and (age < 3600 and string.format("%d min ago", math.floor(age / 60))
@@ -1464,7 +1575,6 @@ function SUI.Draw()
 			or T.Color("muted", "Open a profession and press Scan."))
 	end
 	local function n(k) return k and T.Color(k > 0 and "fg" or "muted", tostring(k)) or T.Color("muted", "-") end
-	local function m(c) return c and money(c) or T.Color("muted", "-") end
 	local out = {}
 	for i, r in ipairs(rows) do
 		local d = data[i + offset]
@@ -1476,11 +1586,15 @@ function SUI.Draw()
 			table.insert(out, "== " .. d.expansion)
 		elseif d then
 			local q = d.bestQ or d.quality
+			-- a craft that loses money is dimmed, as the game's list tags it red
+			local loses = d.bestProfit ~= nil and d.bestProfit < 0
 			r.cells[1]:SetText(AuctionIQ.Window.ItemIcon(d.bestConc and (d.concItem or d.item) or (d.item or d.concItem), 15)
-				.. AuctionIQ.Window.QualityIcon(q, 14, d.tiers) .. " " .. (d.current and (d.name or "?") or T.Color("muted", d.name or "?")))
-			-- the best pick's profit, the Concentration mark when it uses it, gold a day, how many now
-			r.cells[2]:SetText(money(d.bestProfit) .. (d.bestConc and (" " .. AuctionIQ.Window.ConcIcon(11)) or ""))
-			r.cells[3]:SetText(m(d.perDay))
+				.. AuctionIQ.Window.QualityIcon(q, 14, d.tiers) .. " " .. ((d.current and not loses) and (d.name or "?") or T.Color("muted", d.name or "?")))
+			-- the best pick's profit, the Concentration mark when it uses it, gold a day (a dash when the
+			-- craft makes nothing), how many now
+			r.cells[2]:SetText(d.bestProfit and (T.Color(loses and "bad" or "ok", shortGold(d.bestProfit, true))
+				.. (d.bestConc and (" " .. AuctionIQ.Window.ConcIcon(11)) or "")) or T.Color("muted", d.pendingLive and "pricing..." or "-"))
+			r.cells[3]:SetText((d.perDay and d.perDay > 0) and shortGold(d.perDay) or T.Color("muted", "-"))
 			r.cells[4]:SetText(n(d.bestCan))
 			table.insert(out, string.format("%s profit=%d day=%d", d.name, math.floor(d.bestProfit or 0), math.floor(d.perDay or 0)))
 		end
@@ -1615,8 +1729,9 @@ function SUI.ShowRecipe(recipeID, force)
 	if mode == "recipes" and selected then
 		for i, d in ipairs(data) do
 			if not d.header and d.recipeID == selected then
-				if i <= offset or i > offset + N then
-					offset = math.max(0, math.min(math.max(0, #data - N), i - math.floor(N / 2)))
+				local n = shownRows()
+				if i <= offset or i > offset + n then
+					offset = math.max(0, math.min(math.max(0, #data - n), i - math.floor(n / 2)))
 					SUI.Refresh()
 				end
 				break

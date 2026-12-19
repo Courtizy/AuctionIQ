@@ -57,17 +57,15 @@ check("no price for unknown item", AuctionIQ.Prices.Get("aiqvalue", "i:7") is No
 run('STUB.tooltipLink = "|cff|Hitem:100::|h[Potion]|h|r"; GameTooltip.lines = {}; STUB.tooltipFn(GameTooltip)')
 short0 = [letters(l) for l in L.globals().GameTooltip.lines.values()]
 check("tooltip, short by default: sells for after the cut, TSM's crafting cost and the profit between them, the rest on Shift",
-      [re.sub(r"\|c\w{8}|\|r", "", x) for x in short0] == ["AuctionIQ=Shift: breakdown", "Sells for, after cut=475g", "TSM crafting cost=100g", "Profit=375g"])
+      [re.sub(r"\|c\w{8}|\|r", "", x) for x in short0] == ["AuctionIQ=Shift: breakdown", "Sells for, after cut=475g", "TSM crafting cost=100g", "Profit=+375g"])
 run('STUB.shift = true; GameTooltip.lines = {}; STUB.tooltipFn(GameTooltip); STUB.shift = false')
 lines = [letters(l) for l in L.globals().GameTooltip.lines.values()]
 check("money shows coin icons by default", "UI-GoldIcon" in AuctionIQ.FormatMoney(125000) and "UI-SilverIcon" in AuctionIQ.FormatMoney(125000))
 run('AuctionIQ.db.settings.coins = false')
 check("/ch coins setting gives g/s/c text", AuctionIQ.FormatMoney(125000) == "12g 50s")
 run('AuctionIQ.db.settings.coins = true')
-check("tooltip shows value, buy now / post and profit",
-      lines == ["AuctionIQ value=", "    Buy now (lowest listing)=450g", "    Post price=450g", "  Sale price=500g",
-               "  AH cut (5%)=-25g", "  Value after cut=475g",
-               "Values=", "  MV  Market Value=500g", "  EV  Estimated Value=475g", "Craft profit=375g"])
+check("tooltip, Shift on an item the scan hasn't made: the same lines, no breakdown",
+      [re.sub(r"\|c\w{8}|\|r", "", x) for x in lines] == ["AuctionIQ=", "Sells for, after cut=475g", "TSM crafting cost=100g", "Profit=+375g"])
 run('AuctionIQ.db.settings.tooltip = false; GameTooltip.lines = {}; STUB.tooltipFn(GameTooltip)')
 check("tooltip can be turned off", len(list(L.globals().GameTooltip.lines.values())) == 0)
 
@@ -904,13 +902,14 @@ run("AuctionIQ.Advisor.SoldPerDay = STUB.oldSold")
 check("scan: a better item from Concentration adds its own sales to the plain crafts",
       abs(sm.perDay - (100 * 10 / 2.466 + 300 * 2 / 2)) < 1e-6)
 top = list(AuctionIQ.Scan.Top(2906, 1).values())
-tl = [(plain(l[1]), plain(l[2])) for l in AuctionIQ.TooltipLines("i:302").values()]
+tl = [(plain(l[1]), plain(l[2])) for l in AuctionIQ.TooltipBreakdown("i:302").values()]
 names = [t[0] for t in tl]
 acc = pot = [r for r in sr.rows.values() if r.item == 302 or r.concItem == 302][0]
-check("tooltip: a scanned craft's accounts, reagents to profit",
-      any(n.startswith("Crafting, per craft") for n in names) and "  Revenue after cut" in names and "Profit per craft" in names
-      and names.index("  AH cut (5%)") < names.index("  Revenue after cut") < names.index("  Reagents") < names.index("Profit per craft")
-      and any(n.startswith("    ") and "x item 20" in n for n in names[names.index("  Reagents"):]))
+short_n = len(list(AuctionIQ.TooltipShort("i:302").values()))
+check("tooltip, Shift: the short lines, then the scan's breakdown: break-even, then each reagent",
+      names[0] == "AuctionIQ" and "Breakdown" in names and names.index("Breakdown") >= short_n
+      and names.index("  Break-even, each") < min(i for i, n in enumerate(names) if n.startswith("  item 20") and "\u00d7" in n)
+      and all(not n.startswith("Crafting, per craft") and n != "  Revenue after cut" for n in names))
 flask = [r for r in sr.rows.values() if r.item == 302][0]
 check("scan: crafting cost per item, Resourcefulness and Multicraft counted", flask.craftEach and 0 < flask.craftEach <= flask.cost)
 run('STUB.prices["i:302"].mat = 10000; AuctionIQ.Prices.ClearCache()')
@@ -1033,8 +1032,7 @@ pb = L.eval("""(function()
   out.labels = {}
   for _, x in ipairs(panel.rows) do out.labels[#out.labels + 1] = x[1] end
   out.nrows = #panel.rows
-  out.figs = {}
-  for _, f in ipairs(panel.figures) do out.figs[#out.figs + 1] = f[1] end
+  out.nofigs = panel.figures == nil
   out.queue = panel.actions[1].label
   return out
 end)()""")
@@ -1047,8 +1045,8 @@ check("crafting plan panel: Concentration gain per point is over the plain craft
       pb.v1 == "plain" and pb.v0 == "nothing" and pb.ppOk and pb.p0Ok)
 labels = list(pb.labels.values())
 check("craft card: profit with and without Concentration, a point, sales a day and how many you can make, within 5 rows",
-      labels == ["With Concentration", "Without", "Each Concentration point", "Sells a day", "You can make now"] and pb.nrows <= 5)
-check("craft card: the best pick's profit and gold a day up top, and Queue with the amount asked", list(pb.figs.values()) == ["PROFIT", "GOLD A DAY"]
+      labels == ["Profit with Concentration", "Without", "Each Concentration point", "Sells a day", "You can make now"] and pb.nrows <= 5)
+check("craft card: no big figures (the list shows profit and gold a day), and Queue with the amount asked", pb.nofigs
       and plain(pb.queue).startswith("Queue 4"))
 check("scan shows profit with Concentration", any(r.concProfit for r in sr.rows.values()))
 check("scan: each recipe tagged with the expansion the window has open", sr.currentLine == 2906
@@ -1102,13 +1100,31 @@ sl = [x for x in AuctionIQ.ScanUI.Refresh().values() if not x.startswith("== ")]
 days = [int(x.rsplit("day=", 1)[1]) for x in sl]
 check("scan: one list, ranked by gold a day", len(sl) > 0 and days == sorted(days, reverse=True) and all(" profit=" in x for x in sl))
 check("scan: the potion is on the list", any(x.startswith("Test Potion profit=") for x in AuctionIQ.ScanUI.Refresh().values()))
+# the Craft list is the narrow window of the render: a strip, the list, the card under it, a footer
+nw = L.eval("""(function()
+  local S = AuctionIQ.ScanUI
+  local f = _G.AuctionIQScan
+  local out = { w = f.w, h = f.h }
+  out.conc, out.orders, out.first = S.DrawStrip()
+  out.short = { AuctionIQ.ShortMoney(11400000), AuctionIQ.ShortMoney(960000, true), AuctionIQ.ShortMoney(-230000), AuctionIQ.ShortMoney(8500) }
+  local r = { name = 'x', recipeID = 1, profit = 20000, bestCan = 0, accounts = {} }
+  out.buy = S.RecipePanel(r, 3).actions[1].label
+  r.bestCan = 2
+  out.max = S.RecipePanel(r, 3).actions[1].label
+  return out end)()""")
+check("craft list: a narrow window, 430 wide", nw.w == 430 and nw.h > 400)
+check("craft list: the strip says Concentration and links Orders and First crafts",
+      plain(nw.orders).startswith("Orders") and plain(nw.first).startswith("First crafts") and nw.conc is not None)
+check("craft list: short gold, signed gains", list(nw.short.values()) == ["1,140g", "+96g", "-23g", "85s"])
+check("craft card: Queue says buy reagents when you can make none now, Max when some",
+      plain(nw.buy) == "Queue 3, buy reagents" and plain(nw.max) == "Queue 3 \u00b7 Max 2")
 # the game's own recipe list: a profit tag on each recipe row, nothing on category rows
 lt = L.eval("""(function(potID)
   local oldPF = ProfessionsFrame
   local function row(id, cat)
     -- a plain row like the game's: only the fields it has (a stub frame answers every field)
     local holder = CreateFrame("Frame")
-    local f = { SkillUps = {}, CollapseButton = cat and {} or nil }
+    local f = { SkillUps = {}, CollapseButton = cat and {} or nil, Label = holder:CreateFontString() }
     function f:CreateFontString(...) return holder:CreateFontString(...) end
     f.GetElementData = function() return { GetData = function() return cat and { categoryInfo = {} } or { recipeInfo = { recipeID = id } } end } end
     return f
@@ -1123,6 +1139,15 @@ lt = L.eval("""(function(potID)
   AuctionIQ.ListTags.Hook(); AuctionIQ.ListTags.Refresh()
   local out = { pot = frames[1].aiqTag and frames[1].aiqTag:GetText(), potShown = frames[1].aiqTag and not frames[1].aiqTag.hidden,
     cat = frames[2].aiqTag == nil, unscanned = frames[3].aiqTag == nil or frames[3].aiqTag.hidden }
+  -- a long name: 300 wide from x 100, the tag from x 300: cut to stop 4 short of it, then put back
+  local lab = frames[1].Label
+  lab.left, lab.w = 100, 300; frames[1].aiqTag.left = 300
+  AuctionIQ.ListTags.Refresh()
+  out.cut = lab.w
+  AuctionIQ.db.settings.listTags = false; AuctionIQ.ListTags.Refresh(); AuctionIQ.db.settings.listTags = nil
+  out.back = lab.w
+  AuctionIQ.ListTags.Refresh()
+  out.fits = out.cut == 196 and out.back == 300 and lab.w == 196
   local made = frames[1].aiqTag
   sb:Update()
   out.reused = frames[1].aiqTag == made and sb.updates == 1
@@ -1133,6 +1158,7 @@ lt = L.eval("""(function(potID)
   return out end)""")(pot.recipeID)
 check("list tags: a scanned recipe's row in the game's list shows its profit; categories and unscanned recipes show none",
       lt.pot is not None and re.search(r"[+-]\d+[gs]", plain(lt.pot)) and lt.potShown and lt.cat and lt.unscanned)
+check("list tags: a long recipe name stops at the tag instead of running under it, and gets its width back without one", lt.fits)
 check("list tags: redrawn after the list's own update, on the same font string; off with the setting",
       lt.reused and lt.off and list(lt.gold.values()) == ["+412g", "-23g", "+85s"])
 
@@ -1553,9 +1579,9 @@ run("ProfessionsFrame = STUB.oldPF")
 run('AuctionIQ.AdvisorUI.Show(10)')
 check("tabs: a recipe click selects it in the Craft window", AuctionIQ.ScanUI.IsShown() and not AuctionIQ.AdvisorUI.IsShown() and AuctionIQ.ScanUI.Selected() == 10)
 lc = L.eval("AuctionIQ.ScanUI.lastPanel")
-check("Craft card: the open recipe's slim card: profit and gold a day, then Concentration, sales and how many",
-      lc is not None and plain(lc.kicker) == "CRAFT IT?" and [plain(f[1]) for f in lc.figures.values()] == ["PROFIT", "GOLD A DAY"]
-      and [plain(r[1]) for r in lc.rows.values()] == ["With Concentration", "Without", "Each Concentration point", "Sells a day", "You can make now"]
+check("Craft card: the open recipe's slim card: profit with and without Concentration, a point, sales and how many",
+      lc is not None and plain(lc.kicker) == "CRAFT IT?" and lc.figures is None
+      and [plain(r[1]) for r in lc.rows.values()] == ["Profit with Concentration", "Without", "Each Concentration point", "Sells a day", "You can make now"]
       and lc.section is None and [plain(x.label).split(" ")[0] for x in lc.actions.values()] == ["Queue", "Details"])
 check("Craft card: Queue starts at the suggestion (a week of sales, capped by what you can make)",
       plain(lc.actions[1].label).startswith("Queue %d" % AuctionIQ.ScanUI.Suggest(AuctionIQ.ScanUI.SelectedRow() or L.eval("{}"))))
@@ -2107,13 +2133,13 @@ check("/aiq tsm prints a group's and an item's setup, keeping the group's case",
 # A hover never stalls on reading TSM's groups or records: until login's warm-up has read them, the
 # tooltip says so; the warm-up reads them a few milliseconds a frame
 run("AuctionIQ.Ledger.NumExpires(302); AuctionIQ.Groups.ResetTSM()")
-tw_ = [plain(l[1]) for l in AuctionIQ.TooltipLines("item:302").values()]
-check("tooltip: before TSM's groups are read, it says so and reads nothing",
-      any("Sell chance and posting" in x for x in tw_) and not any(x == "Posting" for x in tw_) and not AuctionIQ.Groups.TSMReady())
+tw_ = [plain(l[1]) for l in AuctionIQ.TooltipShort("item:302").values()]
+check("tooltip: before TSM's groups are read, no posting line and nothing read",
+      not any(x.startswith("Posting") for x in tw_) and not AuctionIQ.Groups.TSMReady())
 run("STUB.wt = false; AuctionIQ.Groups.WarmTSM(function() STUB.wt = true end); for i = 1, 50 do if STUB.wt then break end; STUB.RunTimers() end")
-tw_ = [plain(l[1]) for l in AuctionIQ.TooltipLines("item:302").values()]
+tw_ = [plain(l[1]) for l in AuctionIQ.TooltipShort("item:302").values()]
 check("tsm warm-up: groups read in the background, then the tooltip shows posting",
-      L.globals().STUB.wt and AuctionIQ.Groups.TSMReady() and AuctionIQ.Groups.Path(302) == "TSM/Alch/Flasks" and "Posting" in tw_)
+      L.globals().STUB.wt and AuctionIQ.Groups.TSMReady() and AuctionIQ.Groups.Path(302) == "TSM/Alch/Flasks" and any(x.startswith("Posting, ") for x in tw_))
 run("AuctionIQ.Ledger.ClearStats()")
 check("ledger: stats readiness is asked without building them", AuctionIQ.Ledger.StatsReady() is False and AuctionIQ.Ledger.StatsReady() is False)
 run("AuctionIQ.Ledger.WarmStats(); for i = 1, 200 do STUB.RunTimers() end")
@@ -2394,9 +2420,9 @@ check("scan list at live prices: the columns match the hovers, the saved scan st
       abs(lv.cost - 3 * 20000 * AuctionIQ.AH_CUT) < 1 and abs(lv.profit - lv.hover) < 1 and lv.savedProfit == 20000 and lv.name == "x"
       and lv.profit < 0 and lv.sell and lv.perDay == 0)
 rp = AuctionIQ.ScanUI.RecipePanel(L.eval("{ name = 'x', recipeID = 1, profit = 20000, pct = 0.5, accounts = { sales = 50000, reagents = { { itemID = 201, n = 3, cost = 30000 } } } }"), 3)
-check("scan side card: craft it, profit and gold a day, and Queue n",
-      rp is not None and plain(rp.kicker) == "CRAFT IT?" and plain(rp.title) == "x" and [plain(f[1]) for f in rp.figures.values()] == ["PROFIT", "GOLD A DAY"]
-      and rp.figures[1].tip is not None and plain(rp.actions[1].label) == "Queue 3" and rp.section is None)
+check("scan card: craft it, the plain craft's statement on hover, and Queue n",
+      rp is not None and plain(rp.kicker) == "CRAFT IT?" and plain(rp.title) == "x" and rp.figures is None
+      and rp.rows[2].tip is not None and plain(rp.actions[1].label) == "Queue 3" and rp.section is None)
 wn = L.eval("""(function() local S = AuctionIQ.ScanUI; local old = AuctionIQ.CraftOrSell
   local out = {}
   out.stale = S.Warning({ at = time() - 13 * 3600, profit = 1 })
@@ -2587,11 +2613,11 @@ if prow:
     labels = [plain(x[1]) for x in det.rows.values()]
     check("Ready to post pane: recommended apart from allowed by your rules, with the price source",
           "Recommended" in labels and "Allowed by your rules" in labels and "Price from" in labels)
-tl = [plain(l[1]) for l in AuctionIQ.TooltipLines("i:302").values()]
-check("tooltip: shows how AuctionIQ will post it", "Posting" in tl and "  Min / normal / max" in tl)
+tl = [plain(l[1]) for l in AuctionIQ.TooltipBreakdown("i:302").values()]
+check("tooltip: shows how AuctionIQ will post it, its min to max", any(x.startswith("Posting, ") for x in tl))
 bef = L.eval("(function() local be, row = AuctionIQ.BreakEvenFor(302); return { be = be, has = row ~= nil } end)()")
 check("tooltip: a crafted item shows its break-even, each, and the auction side can ask for it",
-      bef.has and bef.be is not None and "Break-even, each" in tl)
+      bef.has and bef.be is not None and "  Break-even, each" in tl)
 
 st = {e.id: e for e in LG.SaleTimes(-1e12).values()}
 check("when it sells: weekday and 4-hour window per item", st[301].sold == 5 and 1 <= st[301].bestDay <= 7 and st[302].share == 1)
@@ -2638,8 +2664,7 @@ run("STUB.now = STUB.now - 3 * 86400; AuctionIQ.Scans.Record(302, { { price = 11
 run("AuctionIQ.Scans.Record(302, { { price = 123400, qty = 1 } }, false)")
 sc = AuctionIQ.Scans.Get(302)
 check("scan: one market price a day makes a 7-day average", sc.days == 2 and abs(sc.avg7 - (110000 + (90000 + 123400) / 2) / 2) < 1 and sc.change7 > 0)
-tl = [l[1] for l in AuctionIQ.TooltipLines("item:302").values()]
-check("tooltip: your last AH scan shows", "Your AH scan" in tl and any("7-day average" in x for x in tl))
+tl = [l[1] for l in AuctionIQ.TooltipBreakdown("item:302").values()]
 ts_ = [(plain(l[1]).strip(), plain(l[2]) if l[2] else "") for l in AuctionIQ.TooltipShort("item:302").values()]
 tsl = [a for a, _ in ts_]
 check("tooltip, short: at most five lines on TSM's numbers, the full breakdown named on Shift",
@@ -3710,7 +3735,7 @@ run("AuctionIQ.Queue.Clear(); C_CraftingOrders = nil; C_Item.GetItemNameByID = n
 run("C_Item.GetItemInfo = function(id) if id == 302 then return 'Warbound Cloak', nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, 7 end end")
 inv2 = {e.id: e for e in LG.Inventory().values()}
 check("warbound items count as held but worth nothing", 302 in inv2 and inv2[302].bound and inv2[302].value == 0)
-check("the tooltip says it can't go on the AH", "can't go on the AH" in plain(AuctionIQ.TooltipLines("i:302")[1][2]))
+check("the tooltip says it can't go on the AH", "can't go on the AH" in plain(AuctionIQ.TooltipShort("i:302")[1][2]))
 check("other items keep their value", AuctionIQ.Unsellable(100) is False or AuctionIQ.Unsellable(100) is None or not AuctionIQ.Unsellable(100))
 run("C_Item.GetItemInfo = nil")
 

@@ -111,6 +111,9 @@ local function newFrame(parent, kind, template)
 		function fs:GetStringWidth() return textWidth(self.t, self.font) end
 		function fs:GetParent() return f end
 		function fs:SetWidth(w) whole(w); self.w = w end
+		-- where it sits on screen: a test sets .left; the stub lays nothing out
+		function fs:GetLeft() return self.left end
+		function fs:GetWidth() return self.w end
 		function fs:SetPoint(...) whole(select(2, ...)); self.point = { ... }; table.insert(self.points, { ... }) end
 		function fs:ClearAllPoints() self.point = nil; self.points = {} end
 		function fs:SetFontObject(o) self.font = o end
