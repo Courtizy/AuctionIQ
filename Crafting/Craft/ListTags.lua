@@ -60,6 +60,29 @@ local function recipeOf(frame)
 	return type(info) == "table" and info.recipeID or nil
 end
 
+-- The recipe's name stops short of the tag instead of running under it (the game cuts it with
+-- "..."). Only its width changes, and only when it would reach the tag: its anchors, and the icons
+-- the game hangs after it, stay as the game set them. The width it had is put back when the row is
+-- reused for a shorter name or loses its tag, unless the game has sized it again since.
+local function fitLabel(frame, tag, shown)
+	local label = rawget(frame, "Label")
+	if type(label) ~= "table" or type(label.SetWidth) ~= "function" or type(label.GetLeft) ~= "function" then return end
+	local was, set = rawget(frame, "aiqWas"), rawget(frame, "aiqSet")
+	local w = label:GetWidth()
+	if was and w ~= set then was = nil end -- the game sized it again
+	local ll, tl = label:GetLeft(), shown and tag:GetLeft()
+	local room = type(ll) == "number" and type(tl) == "number" and (tl - ll - 4) or nil
+	local want = was or w
+	if room and type(want) == "number" and want > room then
+		room = math.max(20, math.floor(room))
+		label:SetWidth(room)
+		frame.aiqWas, frame.aiqSet = want, room
+	elseif was then
+		label:SetWidth(was)
+		frame.aiqWas, frame.aiqSet = nil, nil
+	end
+end
+
 local function tagRow(frame)
 	local id = recipeOf(frame)
 	local tag = rawget(frame, "aiqTag") -- our own field on the row frame
@@ -78,8 +101,11 @@ local function tagRow(frame)
 		if tag.aiqText ~= text then tag:SetText(text); tag.aiqText = text end
 		tag:Show()
 	else
+		-- no tag: an empty one, so the name it holds back runs to the row's end again
+		if tag.aiqText ~= "" then tag:SetText(""); tag.aiqText = "" end
 		tag:Hide()
 	end
+	fitLabel(frame, tag, text ~= nil)
 end
 
 local function box()
