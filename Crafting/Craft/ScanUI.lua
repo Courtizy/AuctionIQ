@@ -769,7 +769,8 @@ local function build()
 	-- the table on its own dark card, as the design draws it (moved to the list showing)
 	SUI.tableCard = T.BorderCard(frame, GUT, LY, TWN + 10, NCARD_H)
 	sbWide = Wd.ScrollBar(frame, TWR + 4, -70, N * H)
-	sbNarrow = Wd.ScrollBar(frame, TWN + 4, LY - 22, NR * H - 16) -- its "1-12 of 13" stays inside the list's card
+	-- no "1-12 of 13" under it: the narrow list has no room for it (the footer counts the recipes)
+	sbNarrow = Wd.ScrollBar(frame, TWN + 4, LY - 22, NR * H, true)
 	scrollBar = sbNarrow
 	SUI.scrollBar = scrollBar
 	-- Work orders and First crafts: the selected row in a side panel right of the list
