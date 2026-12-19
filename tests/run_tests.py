@@ -2406,6 +2406,13 @@ cc = L.eval("""(function() local S = AuctionIQ.ScanUI; local old = S.Concentrati
   return out end)()""")
 check("craft card: the Concentration craft shows even when it doesn't pay, greyed, and Without Conc is BEST",
       cc.altN == 2 and cc.altDim and cc.altBest)
+bp = L.eval("""(function() local S = AuctionIQ.ScanUI
+  local a = { profit = 20000, concProfit = 50000, concentration = 80 }
+  local b = { profit = 20000, concProfit = 50000, concentration = 80 }
+  S.BestPick(a, 40); S.BestPick(b, 500)
+  return { a.bestProfit, b.bestProfit } end)()""")
+check("craft list: Profit is the plain craft's when you haven't the Concentration now, the Conc craft's when you have",
+      bp[1] == 20000 and bp[2] == 50000)
 check("craft card: not enough Concentration now greys its tile, says what it needs, and Without Conc is the pick",
       cc.shDim and "needs 80, you have 40" in plain(cc.shSub) and cc.shBest)
 np = AuctionIQ.ScanUI.RecipePanel(L.eval("{ name = 'Recycle Potions', recipeID = 2 }"), 1)

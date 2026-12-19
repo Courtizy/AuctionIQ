@@ -68,7 +68,7 @@ local NAMES = { concentration = "Concentration needed", name = "name", profit = 
 	perPoint = "gold per Concentration point", soldPerDay = "sold a day", perDay = "gold a day",
 	from = "who it's from", commission = "commission", rewardValue = "rewards", cost = "reagents", quality = "quality",
 	value = "what it sells for", net = "cheapest point first", default = "fillable, knowledge, then profit",
-	canMake = "how many you can make now", bestProfit = "profit of the best pick, with Concentration when it earns more",
+	canMake = "how many you can make now", bestProfit = "profit of the best pick, with Concentration when it earns more and you have enough",
 	bestCan = "how many of the best pick you can make now",
 	reagentsPct = "whether you have the reagents",
 	concentration = "Concentration points" }
@@ -776,6 +776,8 @@ local function build()
 			T.AccentTexture(mark)
 			mark:Hide()
 			r.mark = mark
+			-- the selected row's wash above the table's card (it draws in BACKGROUND 1)
+			if r.bg.SetDrawLayer then r.bg:SetDrawLayer("BACKGROUND", 2) end
 		end
 	end
 	-- the table on its own dark card, as the design draws it (moved to the list showing)
@@ -1650,15 +1652,18 @@ end
 
 -- One saved row worked out for the list: today's prices and what you can make.
 -- This is the expensive part of a redraw (pricing every reagent of every recipe).
-local function bestPick(r)
-	-- the best pick: the Concentration craft when it earns more a craft than the plain one
+local function bestPick(r, concNow)
+	-- the best pick: the Concentration craft when it earns more a craft than the plain one and you
+	-- have the Concentration for it now (otherwise the list would show a profit you can't make)
 	local useConc = r.concProfit ~= nil and (r.profit == nil or r.concProfit > r.profit)
+		and not (r.profit and concNow and r.concentration and concNow < r.concentration)
 	r.bestConc = useConc
 	r.bestQ = useConc and r.concQuality or r.quality
 	r.bestProfit = useConc and r.concProfit or r.profit
 	r.bestCan = useConc and r.canMakeConc or r.canMake
 	return useConc
 end
+SUI.BestPick = bestPick
 
 local workRowNow
 -- each row timed on its own, so /aiq perf's worst shows the slowest single row
@@ -1676,7 +1681,7 @@ function workRowNow(saved, current, concNow)
 	r.canMake, r.canMakeConc, r.shortItem, r.shortConc = AuctionIQ.Scan.Craftable(r, concNow)
 	r.bc = AuctionIQ.Scan.BuyOrCraft(r)
 	r.gainPerPoint = AuctionIQ.Scan.GainPerPoint(r)
-	local useConc = bestPick(r)
+	local useConc = bestPick(r, concNow)
 	-- the Concentration craft with your own reagents, when the best mix needs a rank you don't hold
 	-- (this expansion's recipes: each is worked out once until your bags or Concentration change)
 	if r.concProfit and r.current and (r.canMakeConc or 0) == 0 then
@@ -1691,11 +1696,11 @@ end
 
 -- A row not worked out yet, shown while the rest are worked out over the next frames: the
 -- numbers from the last time it was worked out, or else the scan's own, until today's arrive.
-local function standIn(saved, current)
+local function standIn(saved, current, concNow)
 	if not saved.line then saved.line, saved.expansion = AuctionIQ.Scan.Expansion(saved.recipeID) end
 	local r = setmetatable({ pendingLive = true }, { __index = saved })
 	r.current = not r.line or not current or r.line == current
-	bestPick(r)
+	bestPick(r, concNow)
 	return r
 end
 
@@ -1769,7 +1774,7 @@ function SUI.Draw()
 		local r = rowCache.rows[saved]
 		if not r then
 			if stop and debugprofilestop() > stop then
-				r = rowCache.prev and rowCache.prev[saved] or standIn(saved, current)
+				r = rowCache.prev and rowCache.prev[saved] or standIn(saved, current, concNow)
 				waiting = waiting + 1
 			else
 				r = workRow(saved, current, concNow)
