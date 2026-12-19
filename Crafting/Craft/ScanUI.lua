@@ -635,7 +635,11 @@ function SUI.DrawCard(c, d)
 		for i, fs in ipairs({ t.head, t.value, t.sub }) do
 			fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", tx + 8, TY - ({ 6, 19, 36 })[i]); fs:SetWidth(w - 16)
 		end
-		t.head:SetText(on and x.head or ""); t.value:SetText(on and x.value or ""); t.sub:SetText(on and x.sub or "")
+		local dim = on and x.dim
+		t.head:SetText(on and x.head or "")
+		t.value:SetText(not on and "" or dim and x.raw and T.Color("muted", AuctionIQ.FormatMoney(x.raw)) or x.value)
+		t.sub:SetText(on and x.sub or "")
+		if t.head.SetAlpha then t.head:SetAlpha(dim and 0.55 or 1); t.value:SetAlpha(dim and 0.55 or 1); t.sub:SetAlpha(dim and 0.55 or 1) end
 		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", tx + w - 34, TY - 6); t.tagBg:SetSize(28, 10)
 		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", tx + w - 35, TY - 6); t.tag:SetWidth(30)
 		t.tagBg:SetShown(best); t.tag:SetShown(best)
@@ -1406,6 +1410,13 @@ function SUI.Suggest(r)
 end
 
 -- The best pick of a row: the Concentration craft when it earns more a craft than the plain one.
+--- Concentration now for the open profession (the refill since it was last seen counted), or nil.
+function SUI.ConcentrationNow()
+	local profID = AuctionIQ.OpenProfessionID() or SUI.prof
+	local prof = profID and AuctionIQ.Me().professions[profID]
+	return prof and AuctionIQ.ConcentrationNow(prof) or nil
+end
+
 local function usesConc(r)
 	if r.bestConc ~= nil then return r.bestConc end
 	return r.concProfit ~= nil and (r.profit == nil or r.concProfit > r.profit)
@@ -1436,27 +1447,42 @@ function SUI.RecipePanel(r, n)
 	if not r or r.header then return nil end
 	local T, M, S = AuctionIQ.Theme, AuctionIQ.FormatMoney, AuctionIQ.ShortMoney
 	n = n or qty or SUI.Suggest(r)
-	local conc = usesConc(r)
+	-- the Concentration craft: the one the scan picks, or, when Concentration doesn't pay here, the
+	-- best one anyway (alt), so both crafts always show
+	local cProfit = r.concProfit or r.altConcProfit
+	local pays = r.concProfit ~= nil
+	local need = pays and r.concentration or r.altConcentration
+	local have = SUI.ConcentrationNow()
+	local short = cProfit ~= nil and need ~= nil and have ~= nil and have < need
+	-- not enough Concentration now: the plain craft is the one to queue, when there is one
+	local conc = usesConc(r) and not (short and r.profit)
 	local can = r.bestCan
-	if can == nil then can = conc and r.canMakeConc or r.canMake end
+	if can == nil or (short and r.profit) then can = conc and r.canMakeConc or r.canMake end
 	local units = r.dailyUnits or r.soldPerDay
 	-- each craft's statement once: its tile hovers it
-	local concBook = r.concAccounts and AuctionIQ.CraftBook(r.concAccounts, "With Concentration") or nil
+	local cAcc = r.concAccounts or r.altConcAccounts
+	local concBook = cAcc and AuctionIQ.CraftBook(cAcc, "With Concentration") or nil
 	local plainBook = r.accounts and AuctionIQ.CraftBook(r.accounts, "Without Concentration") or nil
 	local ci = AuctionIQ.Window.ConcIcon(12)
 	local tiles = {}
-	if r.concProfit then
-		local pts = r.avgConcentration or r.concentration
-		local diff = r.profit and (r.concProfit - r.profit)
-		local sub = diff and (diff > 0 and ("+" .. S(diff) .. " more") or (S(-diff) .. " less")) or "Concentration only"
-		-- what a point is worth: over the plain craft, or over not crafting when there's only this one
-		if r.gainPerPoint and (not diff or diff > 0) then sub = sub .. " · " .. S(r.gainPerPoint) .. " a point" end
-		tiles[#tiles + 1] = { head = "With " .. ci .. (pts and string.format(" %d pts", pts) or ""), value = money(r.concProfit),
-			sub = sub, best = conc, tip = concBook }
+	if cProfit then
+		local pts = pays and (r.avgConcentration or r.concentration) or r.altConcentration
+		local diff = r.profit and (cProfit - r.profit)
+		local sub
+		if short then
+			sub = string.format("needs %d, you have %d", need, have)
+		else
+			sub = diff and (diff > 0 and ("+" .. S(diff) .. " more") or (S(-diff) .. " less")) or "Concentration only"
+			-- what a point is worth: over the plain craft, or over not crafting when there's only this one
+			if pays and r.gainPerPoint and (not diff or diff > 0) then sub = sub .. " · " .. S(r.gainPerPoint) .. " a point" end
+		end
+		-- greyed when you haven't the Concentration for it, or it doesn't pay
+		tiles[#tiles + 1] = { head = "Conc " .. ci .. (pts and string.format(" %d pts", pts) or ""), value = money(cProfit),
+			raw = cProfit, sub = sub, best = conc, dim = short or not pays, tip = concBook }
 	end
 	if r.profit then
-		tiles[#tiles + 1] = { head = r.concProfit and "Without" or "Profit", value = money(r.profit),
-			sub = r.concProfit and "no Concentration" or "no Concentration craft for this one", best = not conc, tip = plainBook }
+		tiles[#tiles + 1] = { head = cProfit and "Without Conc" or "Profit", value = money(r.profit), raw = r.profit,
+			sub = cProfit and "no Concentration" or "no Concentration craft for this one", best = not conc, tip = plainBook }
 	end
 	if not tiles[1] then
 		-- nothing to price (a salvage or recycle recipe, or one the scan couldn't price): say so

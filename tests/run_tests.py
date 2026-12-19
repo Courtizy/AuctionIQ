@@ -1050,7 +1050,7 @@ check("crafting plan panel: Concentration gain per point is over the plain craft
 labels = list(pb.labels.values())
 chips = [plain(x) for x in pb.chips.values()]
 check("craft card: two tiles, with and without Concentration, one called out BEST, each hovering its statement",
-      len(labels) == 2 and plain(labels[0]).startswith("With") and labels[1] == "Without" and pb.nbest == 1 and pb.tipped)
+      len(labels) == 2 and plain(labels[0]).startswith("Conc") and labels[1] == "Without Conc" and pb.nbest == 1 and pb.tipped)
 check("craft card: chips for what sells a day and how many you are able to craft",
       len(chips) == 2 and chips[0].endswith("sell a day") and chips[1].endswith("able to craft"))
 check("craft card: no big figures (the list shows profit and gold a day), and Queue with the amount asked", pb.nofigs
@@ -1354,7 +1354,7 @@ check("batch: without procs there's no spread when every item sells at a fixed p
 AuctionIQ.AdvisorUI.Render(res)
 run('for i, r in ipairs(AuctionIQ.AdvisorUI.Current().rows) do if r.recommended then AuctionIQ.AdvisorUI.RowClick(i) end end')
 check("advisor: the break-even chart pane", AuctionIQ.AdvisorUI.SetPane("chart") == "chart"
-      and any("Without Concentration, Q2: breaks even at 223g each, 26% under the estimate of 300g" in plain(x) for x in AuctionIQ.AdvisorUI.RenderPane().values()))
+      and any("Without Conc, Q2: breaks even at 223g each, 26% under the estimate of 300g" in plain(x) for x in AuctionIQ.AdvisorUI.RenderPane().values()))
 bl = [plain(x) for x in AuctionIQ.AdvisorUI.SetPane("batch") and AuctionIQ.AdvisorUI.RenderPane().values()]
 check("advisor: Analyze batch leads with how many to make, then half, that and double", len(bl) == 7 and bl[0].startswith("Make 50: ")
       and "at risk if it sells slowly" in bl[0] and "Left after a week: " in bl[0] and bl[1].startswith("More than 50 ")
@@ -2388,6 +2388,20 @@ rp = AuctionIQ.ScanUI.RecipePanel(L.eval("{ name = 'x', recipeID = 1, profit = 2
 check("scan card: the name, one tile for a recipe with no Concentration craft (its statement on hover), and Queue n",
       rp is not None and rp.kicker is None and plain(rp.title) == "x" and rp.figures is None
       and len(list(rp.tiles.values())) == 1 and plain(rp.tiles[1].head) == "Profit" and rp.tiles[1].tip is not None and plain(rp.actions[1].label) == "Queue 3" and rp.section is None)
+cc = L.eval("""(function() local S = AuctionIQ.ScanUI; local old = S.ConcentrationNow
+  local out = {}
+  S.ConcentrationNow = function() return 500 end
+  local alt = S.RecipePanel({ name = 'a', recipeID = 3, profit = 20000, altConcProfit = 15000, altConcentration = 80, accounts = {} }, 1)
+  out.altN, out.altDim, out.altBest = #alt.tiles, alt.tiles[1].dim, alt.tiles[2].best
+  S.ConcentrationNow = function() return 40 end
+  local sh = S.RecipePanel({ name = 'b', recipeID = 4, profit = 20000, concProfit = 50000, concentration = 80, bestConc = true, accounts = {}, concAccounts = {} }, 1)
+  out.shDim, out.shSub, out.shBest = sh.tiles[1].dim, sh.tiles[1].sub, sh.tiles[2].best
+  S.ConcentrationNow = old
+  return out end)()""")
+check("craft card: the Concentration craft shows even when it doesn't pay, greyed, and Without Conc is BEST",
+      cc.altN == 2 and cc.altDim and cc.altBest)
+check("craft card: not enough Concentration now greys its tile, says what it needs, and Without Conc is the pick",
+      cc.shDim and "needs 80, you have 40" in plain(cc.shSub) and cc.shBest)
 np = AuctionIQ.ScanUI.RecipePanel(L.eval("{ name = 'Recycle Potions', recipeID = 2 }"), 1)
 check("scan card: a craft with no price says so, with no chips or Queue",
       np is not None and len(list(np.tiles.values())) == 0 and "no price" in plain(np.note) and np.chips is None and np.actions is None)

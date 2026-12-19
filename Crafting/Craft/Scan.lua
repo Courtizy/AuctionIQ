@@ -209,6 +209,11 @@ local function summary(result)
 		gainPerPoint = c and c.gain and c.gain.perPoint, concGain = c and c.gain and c.gain.gain,
 		breakEven = b and b.breakEven and b.breakEven.price, cushion = b and b.breakEven and b.breakEven.cushion,
 		concBreakEven = c and c.breakEven and c.breakEven.price,
+		-- a Concentration craft that doesn't pay (no bestConc): kept so the card can show it beside
+		-- the plain craft, greyed, rather than leave it out
+		altConcProfit = not c and result.anyConc and result.anyConc.profit or nil,
+		altConcentration = not c and result.anyConc and result.anyConc.concentration or nil,
+		altConcAccounts = not c and accounts(result, result.anyConc) or nil,
 		-- priced with a reagent you craft: not used to price other crafts, so costs never loop
 		viaCraft = result.model and result.model.viaCraft or nil,
 		soldPerDay = AuctionIQ.Advisor.SoldPerDay(item),

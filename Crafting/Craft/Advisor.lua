@@ -837,7 +837,8 @@ local function pickBest(rows)
 	-- only Concentration reaches the quality asked (an order), and it loses gold: still reachable,
 	-- shown at its loss rather than as "can't reach"
 	if not best and not bestConc then bestConc = anyConc end
-	return best, bestConc
+	-- anyConc: the best Concentration craft even when it doesn't pay, so it can still be shown
+	return best, bestConc, anyConc
 end
 A.PickBest = pickBest
 
@@ -873,11 +874,11 @@ function A.Evaluate(model, opts)
 		end)
 		rows = keep
 	end
-	local best, bestConc = pickBest(rows)
+	local best, bestConc, anyConc = pickBest(rows)
 	if best then best.recommended = true end
 	if bestConc then bestConc.bestConcentration = true end
 	local result = { recipeID = model.recipeID, name = model.name, rows = rows, qual = model.qual, fixed = model.fixed,
-		made = model.made, best = best, bestConc = bestConc, model = model, sim = delta, order = model.order,
+		made = model.made, best = best, bestConc = bestConc, anyConc = not bestConc and anyConc or nil, model = model, sim = delta, order = model.order,
 		finishingPicks = { plain = finPlain, conc = finConc } }
 	-- the decision numbers: break-even sale price, and what Concentration adds over the plain craft
 	-- (opts.lean leaves them out: the knowledge point planner only reads the best rows' profit)
