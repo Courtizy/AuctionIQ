@@ -799,8 +799,9 @@ end
 -- Details: one item, over the list -----------------------------------------------------------------
 local details -- the Details view, over the table while it's on
 local detailsOn = false
-local DW, DH = TWR + 10, CARD_H -- the view opens right of the list and its card, and the window widens for it
-local GAP, PAD = 6, 10
+-- the view opens right of the list and its card, as tall as both, and the window widens for it
+local DW, DH = TWR + 10, NCARD_H + GUT + PANEL_H
+local GAP, PAD, ROW = 8, 12, 15 -- room between cards, inside them, and between a card's rows
 
 -- A section card of the Details view: a heading, a verdict line and label / value rows.
 local function section(parent, x, y, w, nRows, vw)
@@ -808,19 +809,19 @@ local function section(parent, x, y, w, nRows, vw)
 	local Wd, T = AuctionIQ.Window, AuctionIQ.Theme
 	local sc = { x = x, y = y, w = w }
 	sc.card = T.BorderCard(parent, x, y, w, 40)
-	sc.head = Wd.OneLine(Wd.Text(parent, x + PAD, y - 8, w - 2 * PAD, "LEFT", "GameFontNormalSmall"))
+	sc.head = Wd.OneLine(Wd.Text(parent, x + PAD, y - 9, w - 2 * PAD, "LEFT", "GameFontNormalSmall"))
 	T.TitleFont(sc.head, 10, "bold")
-	sc.verdict = Wd.OneLine(Wd.Text(parent, x + PAD, y - 22, w - 2 * PAD, "LEFT", "GameFontHighlightSmall"))
+	sc.verdict = Wd.OneLine(Wd.Text(parent, x + PAD, y - 24, w - 2 * PAD, "LEFT", "GameFontHighlightSmall"))
 	sc.rows = {}
 	for k = 1, nRows do
-		local ry = y - 40 - (k - 1) * 14
+		local ry = y - 42 - (k - 1) * ROW
 		-- label and value never share pixels: the value takes the right vw, the label the rest less 4
 		local r = { label = Wd.OneLine(Wd.Text(parent, x + PAD, ry, w - 2 * PAD - vw - 4, "LEFT", "GameFontHighlightSmall")),
 			value = Wd.OneLine(Wd.Text(parent, x + w - PAD - vw, ry, vw, "RIGHT", "GameFontHighlightSmall")) }
 		r.label:SetTextColor(T.muted[1], T.muted[2], T.muted[3])
 		r.hit = CreateFrame("Button", nil, parent)
 		r.hit:SetPoint("TOPLEFT", x + 2, ry + 1)
-		r.hit:SetSize(w - 4, 14)
+		r.hit:SetSize(w - 4, ROW)
 		r.hit:SetScript("OnEnter", function(self) if self.tip then Wd.Tooltip(self, self.tip) end end)
 		r.hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		sc.rows[k] = r
@@ -863,18 +864,18 @@ function SUI.BuildDetails()
 	details.title:SetTextColor(AuctionIQ.Theme.accent[1], AuctionIQ.Theme.accent[2], AuctionIQ.Theme.accent[3])
 	-- the chart, full width
 	local cy = -18 - GAP
-	local CH_H = 150
+	local CH_H = 168
 	details.chartCard = T.BorderCard(details, 0, cy, DW, CH_H)
-	details.chartHead = Wd.OneLine(Wd.Text(details, PAD, cy - 8, DW - 2 * PAD, "LEFT", "GameFontNormalSmall"))
+	details.chartHead = Wd.OneLine(Wd.Text(details, PAD, cy - 9, DW - 2 * PAD, "LEFT", "GameFontNormalSmall"))
 	T.TitleFont(details.chartHead, 10, "bold")
 	local chart = CreateFrame("Frame", nil, details)
 	chart:SetPoint("TOPLEFT", 0, cy - 20)
 	chart:SetSize(DW, CH_H - 20)
-	-- the plot is ch - 62 tall; its axis labels end 30 px above the card's bottom, for two foot lines
-	chart.cw, chart.ch = DW, CH_H - 16
+	-- the plot is ch - 62 tall; its axis labels end 36 px above the card's bottom, for two foot lines
+	chart.cw, chart.ch = DW, CH_H - 26
 	chart.dots, chart.labels = {}, {}
 	for i = 1, 8 do chart.labels[i] = Wd.OneLine(Wd.Text(chart, 12, -16, 120)) end
-	details.foot = { Wd.OneLine(Wd.Text(details, PAD, cy - CH_H + 26, DW - 2 * PAD)), Wd.OneLine(Wd.Text(details, PAD, cy - CH_H + 14, DW - 2 * PAD)) }
+	details.foot = { Wd.OneLine(Wd.Text(details, PAD, cy - CH_H + 32, DW - 2 * PAD)), Wd.OneLine(Wd.Text(details, PAD, cy - CH_H + 17, DW - 2 * PAD)) }
 	details.chart = chart
 	-- price check and will it sell, side by side
 	local y2 = cy - CH_H - GAP
@@ -882,7 +883,7 @@ function SUI.BuildDetails()
 	details.price = section(details, 0, y2, half, 4)
 	details.sell = section(details, half + GAP, y2, DW - half - GAP, 4)
 	-- what drives the cost, full width, to the bottom
-	details.y3 = y2 - (40 + 4 * 14 + 6) - GAP
+	details.y3 = y2 - (42 + 4 * ROW + 8) - GAP
 	details.cost = section(details, 0, details.y3, DW, 5, 170)
 	T.Fonts(details)
 	details:Hide()
@@ -920,11 +921,11 @@ local function renderDetails()
 	details.foot[2]:SetText(foot[2] or "")
 	local np = fillSection(details.price, "PRICE CHECK", d.price)
 	local ns = fillSection(details.sell, "WILL IT SELL?", d.sell)
-	local hh = 40 + math.max(np, ns, 1) * 14 + 6
+	local hh = 42 + math.max(np, ns, 1) * ROW + 8
 	details.price.card:Place(details.price.x, details.price.y, details.price.w, hh)
 	details.sell.card:Place(details.sell.x, details.sell.y, details.sell.w, hh)
 	local nc = fillSection(details.cost, "WHAT DRIVES THE COST", d.cost)
-	details.cost.card:Place(details.cost.x, details.cost.y, details.cost.w, 40 + math.max(nc, 1) * 14 + 6)
+	details.cost.card:Place(details.cost.x, details.cost.y, details.cost.w, 42 + math.max(nc, 1) * ROW + 8)
 	SUI.lastDetails = d
 	return d
 end

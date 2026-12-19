@@ -546,7 +546,7 @@ local function drawChart(chart, data)
 		if s.be and s.be.factor >= data.lo and s.be.factor <= data.hi then dot(X(s.be.factor) - 3, Y(0) - 3, 7, 7, "bad") end
 	end
 	for i = n + 1, #chart.dots do chart.dots[i]:Hide() end
-	local L, M = chart.labels, AuctionIQ.FormatMoney
+	local L = chart.labels
 	local function label(i, text, x, y, wd, just)
 		local fs = L[i]
 		fs:ClearAllPoints()
@@ -556,8 +556,10 @@ local function drawChart(chart, data)
 		fs:SetText(T.Color("muted", text))
 		fs:Show()
 	end
-	label(1, M(data.ymax), 4, -y0, x0 - 8, "RIGHT")
-	label(2, M(data.ymin), 4, -(y0 + h - 10), x0 - 8, "RIGHT")
+	-- the axis in short gold ("-20g"): the full coins don't fit beside the plot
+	local S = AuctionIQ.ShortMoney
+	label(1, S(data.ymax), 4, -y0, x0 - 8, "RIGHT")
+	label(2, S(data.ymin), 4, -(y0 + h - 10), x0 - 8, "RIGHT")
 	label(3, pctText(data.lo), x0, -(y0 + h + 2), 60)
 	label(4, "estimate", x0 + X(1) - 30, -(y0 + h + 2), 60, "CENTER")
 	label(5, pctText(data.hi), x0 + w - 60, -(y0 + h + 2), 60, "RIGHT")
