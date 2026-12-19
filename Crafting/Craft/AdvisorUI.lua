@@ -505,9 +505,9 @@ function AUI.ChartLines(data)
 	local out = {}
 	for _, s in ipairs(data and data.series or {}) do
 		local be = s.be
-		-- "No Concentrate: break-even 19g 93s, 89% above est." (the estimate is in Price check)
-		table.insert(out, T.Color(s.color, s.label) .. ": " .. (be and ("break-even " .. M(be.price) .. ", "
-			.. (be.cushion >= 0 and (pctText(be.cushion) .. " below") or (pctText(-be.cushion) .. " above")) .. " est.")
+		-- "No Concentrate: 7g 83s breaks even, 84% over 4g 26s estimate"
+		table.insert(out, T.Color(s.color, s.label) .. ": " .. (be and (M(be.price) .. " breaks even, "
+			.. (be.cushion >= 0 and (pctText(be.cushion) .. " under ") or (pctText(-be.cushion) .. " over ")) .. M(s.estimate) .. " estimate")
 			or "no break-even"))
 	end
 	return out
