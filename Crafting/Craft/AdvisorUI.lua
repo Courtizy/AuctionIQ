@@ -478,8 +478,8 @@ function AUI.ChartData(result, steps)
 		local parts = r and Dc.RowParts(result, r)
 		if parts and r.price and r.price > 0 then table.insert(series, { r = r, parts = parts, label = label, color = color, be = r.breakEven, estimate = r.price }) end
 	end
-	if result.best then add(result.best, string.format("Plain Q%d", result.best.quality), "accent") end
-	if result.bestConc then add(result.bestConc, string.format("Concentration Q%d", result.bestConc.quality), "ok") end
+	if result.best then add(result.best, string.format("Without Concentration, Q%d", result.best.quality), "accent") end
+	if result.bestConc then add(result.bestConc, string.format("With Concentration, Q%d", result.bestConc.quality), "ok") end
 	if #series == 0 then return nil end
 	local lo, hi = 0.5, 1.3
 	for _, s in ipairs(series) do if s.be and s.be.factor < lo + 0.1 then lo = math.max(0, s.be.factor - 0.1) end end
@@ -503,7 +503,7 @@ function AUI.ChartLines(data)
 	local out = {}
 	for _, s in ipairs(data and data.series or {}) do
 		local be = s.be
-		table.insert(out, T.Color(s.color, s.label) .. ": " .. (be and ("breaks even at " .. M(be.price) .. " per item, "
+		table.insert(out, T.Color(s.color, s.label) .. ": " .. (be and ("breaks even at " .. M(be.price) .. " each, "
 			.. (be.cushion >= 0 and (pctText(be.cushion) .. " under") or (pctText(-be.cushion) .. " over")) .. " the estimate of " .. M(s.estimate))
 			or "no break-even price"))
 	end

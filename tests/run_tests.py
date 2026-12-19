@@ -1354,7 +1354,7 @@ check("batch: without procs there's no spread when every item sells at a fixed p
 AuctionIQ.AdvisorUI.Render(res)
 run('for i, r in ipairs(AuctionIQ.AdvisorUI.Current().rows) do if r.recommended then AuctionIQ.AdvisorUI.RowClick(i) end end')
 check("advisor: the break-even chart pane", AuctionIQ.AdvisorUI.SetPane("chart") == "chart"
-      and any("Plain Q2: breaks even at 223g per item, 26% under the estimate of 300g" in plain(x) for x in AuctionIQ.AdvisorUI.RenderPane().values()))
+      and any("Without Concentration, Q2: breaks even at 223g each, 26% under the estimate of 300g" in plain(x) for x in AuctionIQ.AdvisorUI.RenderPane().values()))
 bl = [plain(x) for x in AuctionIQ.AdvisorUI.SetPane("batch") and AuctionIQ.AdvisorUI.RenderPane().values()]
 check("advisor: Analyze batch leads with how many to make, then half, that and double", len(bl) == 7 and bl[0].startswith("Make 50: ")
       and "at risk if it sells slowly" in bl[0] and "Left after a week: " in bl[0] and bl[1].startswith("More than 50 ")
