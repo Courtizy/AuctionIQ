@@ -2387,7 +2387,7 @@ check("scan list at live prices: the columns match the hovers, the saved scan st
 rp = AuctionIQ.ScanUI.RecipePanel(L.eval("{ name = 'x', recipeID = 1, profit = 20000, pct = 0.5, accounts = { sales = 50000, reagents = { { itemID = 201, n = 3, cost = 30000 } } } }"), 3)
 check("scan card: the name, one tile for a recipe with no Concentration craft (its statement on hover), and Queue n",
       rp is not None and rp.kicker is None and plain(rp.title) == "x" and rp.figures is None
-      and len(list(rp.tiles.values())) == 1 and plain(rp.tiles[1].head) == "Profit a craft" and rp.tiles[1].tip is not None and plain(rp.actions[1].label) == "Queue 3" and rp.section is None)
+      and len(list(rp.tiles.values())) == 1 and plain(rp.tiles[1].head) == "Profit" and rp.tiles[1].tip is not None and plain(rp.actions[1].label) == "Queue 3" and rp.section is None)
 np = AuctionIQ.ScanUI.RecipePanel(L.eval("{ name = 'Recycle Potions', recipeID = 2 }"), 1)
 check("scan card: a craft with no price says so, with no chips or Queue",
       np is not None and len(list(np.tiles.values())) == 0 and "no price" in plain(np.note) and np.chips is None and np.actions is None)

@@ -1455,7 +1455,7 @@ function SUI.RecipePanel(r, n)
 			sub = sub, best = conc, tip = concBook }
 	end
 	if r.profit then
-		tiles[#tiles + 1] = { head = r.concProfit and "Without" or "Profit a craft", value = money(r.profit),
+		tiles[#tiles + 1] = { head = r.concProfit and "Without" or "Profit", value = money(r.profit),
 			sub = r.concProfit and "no Concentration" or "no Concentration craft for this one", best = not conc, tip = plainBook }
 	end
 	if not tiles[1] then
