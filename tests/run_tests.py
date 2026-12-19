@@ -1057,6 +1057,13 @@ labels = list(pb.labels.values())
 chips = [plain(x) for x in pb.chips.values()]
 check("craft card: two tiles, with and without Concentration, one called out BEST, each hovering its statement",
       len(labels) == 2 and re.search(r" \d+$", labels[0]) is not None and labels[1] == "No Conc" and pb.nbest == 1 and pb.tipped)
+dl = L.eval("""(function()
+  local e = { units = 1.4, source = "blend", sold = 12, listed = 9, region = 340, cap = 10, capped = true, low = 0.9, high = 2.1, weight = 0.5 }
+  local out = {}
+  for _, l in ipairs(AuctionIQ.Demand.Lines(e)) do out[#out + 1] = tostring(l[1]) .. "=" .. tostring(l[2]) end
+  return table.concat(out, "|") end)()""")
+check("sells a day hover: the rate, its likely range, your sales and the region's, a figure a line",
+      dl == "Sells a day=1.4|  Likely=0.9 to 2.1|  Your sales=12 in 9 days|  Region=340 (capped at 10)")
 check("craft card: chips for what sells a day and how many you are able to craft",
       len(chips) == 2 and chips[0].endswith("sell a day") and chips[1].endswith("able to craft"))
 check("craft card: no big figures (the list shows profit and gold a day), and Queue with the amount asked", pb.nofigs

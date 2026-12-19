@@ -1515,7 +1515,7 @@ function SUI.RecipePanel(r, n)
 	local function num(v, muted) return T.Color((muted or not v) and "muted" or "fg", v or "-") end
 	local chips = {
 		{ text = num(units and AuctionIQ.Demand.Rate(units)) .. T.Color("muted", "  sell a day"),
-			tip = r.item and AuctionIQ.Demand and { { "Sells a day" }, { T.Color("muted", AuctionIQ.Demand.Text(AuctionIQ.Demand.Estimate(r.item))) } } or nil },
+			tip = r.item and AuctionIQ.Demand and AuctionIQ.Demand.Lines(AuctionIQ.Demand.Estimate(r.item)) or nil },
 		{ text = num(can and tostring(can), can == 0) .. T.Color("muted", "  able to craft"), tip = SUI.NeedLines(r, conc) },
 	}
 	local function act(withConc)
