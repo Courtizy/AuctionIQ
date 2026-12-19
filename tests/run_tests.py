@@ -3264,6 +3264,26 @@ ProfessionsFrame.OrdersPage.ViewOrder = function(_, o) STUB.viewed = o.orderID e
 AuctionIQ.Orders.Open({ orderID = 77 }, 10)""")
 check("clicking an order opens it on the Crafting Orders tab", L.eval("STUB.viewed") == 77 and L.eval("ProfessionsFrame.tab") == 3)
 run("AuctionIQ.ScanUI.SetMode('recipes'); AuctionIQ.Queue.Clear()")
+# the recipe list follows each craft: bag and Concentration changes redraw it once a burst, no new scan
+lv = L.eval("""(function()
+  local SUI = AuctionIQ.ScanUI
+  STUB.RunTimers()
+  local keep, n = SUI.Refresh, 0
+  SUI.Refresh = function(...) n = n + 1; return keep(...) end
+  STUB.Fire("BAG_UPDATE_DELAYED"); STUB.Fire("CURRENCY_DISPLAY_UPDATE"); STUB.Fire("BAG_UPDATE_DELAYED")
+  local before = n
+  STUB.RunTimers()
+  local once = n
+  SUI.SetMode("orders"); STUB.RunTimers(); local inOrders = n
+  STUB.Fire("BAG_UPDATE_DELAYED"); STUB.RunTimers()
+  local after = n
+  SUI.SetMode("recipes"); STUB.RunTimers()
+  SUI.Refresh = keep
+  return { shown = SUI.IsShown(), before = before, once = once, orders = after - inOrders }
+end)()""")
+check("scan list: after a craft's bag and Concentration changes it redraws once, a moment later, without a new scan",
+      lv.shown and lv.before == 0 and lv.once == 1)
+check("scan list: the live redraw is for the recipe list only", lv.orders == 0)
 # Orders tab: every listed order with what it pays and whether it gives a knowledge point
 run("""STUB.items = STUB.items or {}
 C_Item.GetItemNameByID = function(id) if id == 901 then return "Alchemist's Knowledge Notes" end if id == 902 then return "Spark Shard" end end

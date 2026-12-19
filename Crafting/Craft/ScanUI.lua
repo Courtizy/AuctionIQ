@@ -1800,3 +1800,23 @@ function SUI.ShowRecipe(recipeID, force)
 		end
 	end
 end
+
+-- The recipe list keeps itself current while it's open: a craft, a bag change or Concentration
+-- spent marks every row to work out again (InvalidateRows), and this draws the list once for each
+-- burst, a moment later, so what you can make, what you hold and today's profit follow each craft
+-- without scanning again. The rows are worked out a few milliseconds a frame (ROW_BUDGET_MS).
+SUI.LIVE_DELAY = 0.3
+local liveSoon
+local function liveRedraw()
+	if liveSoon or not (frame and frame:IsShown() and mode == "recipes") then return end
+	if not (C_Timer and C_Timer.After) then return SUI.Refresh() end
+	liveSoon = true
+	C_Timer.After(SUI.LIVE_DELAY, function()
+		liveSoon = nil
+		if frame and frame:IsShown() and mode == "recipes" then SUI.Refresh() end
+	end)
+end
+SUI.LiveRedraw = liveRedraw
+for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
+	AuctionIQ.On(ev, liveRedraw)
+end
