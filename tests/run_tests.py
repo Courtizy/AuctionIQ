@@ -39,7 +39,6 @@ AuctionIQ.ScanUI.background = False # every row worked out in the redraw itself 
 AuctionIQ.AdvisorUI.KNOWN_AGE = -1 # tests change the stubs between clicks: work each recipe out again
 AuctionIQ.Prices.background = False # sales added up at once, not over the next frames
 AuctionIQ.AdvisorUI.GEAR_AGE = -1
-AuctionIQ.db.settings.presetsAuto = False # presets are worked out on purpose in their tests, not in the background
 AuctionIQ.Orders.MAX_AGE = -1 # tests change the stubs without the game's events: work every order out each time
 AuctionIQ.Market.background = False # the market views work their list out at once, not over the next frames
 me = AuctionIQ.db.characters["Seyko-Emerald Dream"]
@@ -537,221 +536,39 @@ sim = AuctionIQ.Advisor.Evaluate(m10, L.eval('{ sim = { skill = 30 } }'))
 check("simulating +30 skill reaches Q2 with the cheapest reagents", sim.best.quality == 2 and sim.best.cost == 670000 and sim.best.profit == 2180000)
 check("quality thresholds come from the game", m10.thresholds[2] == 130)
 
-# Specialization: what ranks give, and a plan
+# Specialization: what ranks give a recipe (the craft advisor's stats)
 run("""AuctionIQ.SpecData[2906] = { name = "Alchemy", recipes = { [10] = { 900, 9001 }, [11] = { 900, 9001, 901 } },
   nodes = { [900] = { nodeID = 900, maxRank = 20, base = true, stats = { skill = 1 } },
             [9001] = { nodeID = 900, maxRank = 1, stats = { multicraft = 50, additionalitemscraftedwithmulticraft = 25 } },
             [901] = { nodeID = 901, maxRank = 10, base = true, stats = { resourcefulness = 10 } } } }""")
 run('STUB.Fire("TRAIT_NODE_CHANGED")')
 tree = AuctionIQ.Spec.Read(2906)
-check("spec: tree read with ranks, perks and parents", tree.nodes[900].rank == 0 and tree.nodes[901].rank == -1 and tree.nodes[901].parent == 900
-      and tree.nodes[900].perks[9001] == 10 and tree.unspent == 10)
-ranks = L.eval("{ [900] = 12, [901] = 3 }")
-d = AuctionIQ.Spec.Delta(2906, tree, ranks, 11)
-check("spec: delta for a recipe at other ranks", d.skill == 12 and d.multicraft == 50 and abs(d.mcExtra - 0.25) < 1e-9 and d.resourcefulness == 30)
+check("spec: tree read with ranks and perks", tree.nodes[900].rank == 0 and tree.nodes[901].rank == -1
+      and tree.nodes[900].perks[9001] == 10 and tree.unspent == 10 and tree.layout is None)
+rs = AuctionIQ.Spec.RecipeStats(2906, tree, L.eval("{ [900] = 12, [901] = 3 }"), 11)
+check("spec: stats for a recipe at given ranks", rs.skill == 12 and rs.multicraft == 50 and abs(rs.mcExtra - 0.25) < 1e-9 and rs.resourcefulness == 30)
 cs = AuctionIQ.Spec.CurrentStats(2906, tree, 11)
-rs = AuctionIQ.Spec.RecipeStats(2906, tree, AuctionIQ.Spec.Ranks(tree), 11)
+rs = AuctionIQ.Spec.RecipeStats(2906, tree, L.eval("{}"), 11)
 check("spec: current stats match RecipeStats at the tree's ranks, worked out once per tree",
       all((cs[k] or 0) == (rs[k] or 0) for k in ("skill", "multicraft", "resourcefulness", "ingenuity", "mcExtra", "resExtra", "refundExtra", "concReduce"))
       and L.eval("function(t) local S = AuctionIQ.Spec; local a = S.CurrentStats(2906, t, 11); return a == S.CurrentStats(2906, t, 11) and a ~= S.CurrentStats(2906, S.Read(2906), 11) end")(tree))
-# the planner, presets, tree view and Paths page are AuctionIQ_Paths, loaded the first time Paths opens
-check("paths: the planner isn't loaded until it's needed, but groups and yields are",
-      AuctionIQ.PathsUI is None and AuctionIQ.Paths.Plan is None and AuctionIQ.Paths.MainGroup("Potions", 2906) == "Potions" and AuctionIQ.Paths.DailyYield(2909) is not None
-      and not (L.eval("STUB.addonsLoaded or {}")["AuctionIQ_Paths"]))
-check("paths: loading it adds the planner to AuctionIQ.Paths", AuctionIQ.Paths.Load() and AuctionIQ.Paths.Plan is not None and AuctionIQ.PathsUI is not None
-      and AuctionIQ.Presets is not None and AuctionIQ.TreeView.StepText(L.eval("{1,2,3,4}")) == "1,2,3,+")
-check("goal text matches recipes by category", list(AuctionIQ.Paths.Match("I want to sell potions")[0].values()) == [11]
-      and list(AuctionIQ.Paths.Match("flasks")[0].values()) == [10])
-plan = AuctionIQ.Paths.Plan(L.eval('{ goal = "flasks", points = 20, sync = true, prof = 2906 }'))
-check("plan: puts points where the flask gains", plan.steps[1].name == "Node 900" and plan.final > plan.start and plan.budget == 30)
-check("plan: describes itself in words", any("Node 900" in plain(l) for l in plan.text.values()) and "Goal:" in plain(plan.text[1]))
-AuctionIQ.AdvisorUI.SetPlan(plan)
-AuctionIQ.AdvisorUI.Show(10)
-check("advisor simulates the plan", AuctionIQ.AdvisorUI.Current().sim is not None)
-run('AuctionIQ.AdvisorUI.RowClick(1)')
-sa = AuctionIQ.AdvisorUI.QueueAction()
-check("advisor: a simulated row offers to queue the live craft instead", sa[0] == "Queue live craft"
-      and (sa[1] is not None or sa[2].quality == AuctionIQ.AdvisorUI.SelectedRow().quality))
-run('AuctionIQ.AdvisorUI.SetPlan(nil); AuctionIQ.AdvisorUI.SetSimSkill(0)')
-check("spec: the trees' layout is read per tab, with links",
-      tree.tabs[1].name == "Test Mastery" and list(tree.tabs[1].nodes.values()) == [900, 901]
-      and tree.layout[901].parent == 900 and tree.layout[901].y == 600 and tree.layout[901].rank == -1)
-marks = AuctionIQ.Paths.Marks(plan)
-check("plan marks: each node's planned rank and steps", marks[900].to == max(s.to for s in plan.steps.values() if s.node == 900) and marks[900].steps[1] == 1)
-AuctionIQ.Paths.SetCurrent(plan)
-saved = [v for v in L.eval("AuctionIQ.db.plans").values() if v.prof == 2906]
-check("plan: a summary is saved for Research", len(saved) == 1 and saved[0].final == plan.final and len(list(saved[0].rows.values())) >= 1 and saved[0].steps[1].name == "Node 900")
-prow, pfoot = L.eval("AuctionIQ.LedgerUI.Rows('plans', {})")
-prow = list(prow.values())
-check("plan comparison: each recipe now against planned, and the plan's gold a day", len(prow) >= 1 and ">" in plain(prow[0].cells[3]) and "a day" in plain(pfoot))
-run('AuctionIQ.PathsUI.Open()')
-drawn = list(AuctionIQ.PathsUI.DrawTree().values())
-check("paths: opens in the main window, Operations > Craft > Paths", AuctionIQ.PathsUI.IsShown() and AuctionIQ.UI.Pages().paths.shown and AuctionIQ.LedgerUI.View() == "paths"
-      and AuctionIQ.LedgerUI.Section() == "operations" and AuctionIQ.LedgerUI.Group() == "Craft")
-check("Craft: Specialization, the weekly checklist and plan payoff by recipe",
-      [AuctionIQ.LedgerUI.ViewDef(v).label for v in ["professions", "paths", "plans"]] == ["Weekly knowledge", "Specialization", "Plan payoff by recipe"])
-run('AuctionIQ.UI.Refresh()')
-kp = plain(L.eval("AuctionIQ.UI.Pages().paths.kpText:GetText()"))
-pay = plain(L.eval("AuctionIQ.UI.Pages().paths.payText:GetText()"))
-check("Specialization: Knowledge for the profession, then Plan payoff, above Paths",
-      kp.startswith("Knowledge  ") and "unspent" in kp and pay.startswith("Plan payoff  ") and "a day" in pay and "points in" in pay)
-spent, total = L.eval("AuctionIQ.PathsUI.PlanProgress")(saved[0], AuctionIQ.Spec.Tree(2906))
-check("Plan payoff: how many of the plan's points are in the tree now", total == sum(s.to - s["from"] for s in saved[0].steps.values()) and 0 <= spent < total)
-run("AuctionIQ.UI.Pages().paths.byRecipe.scripts.OnClick(AuctionIQ.UI.Pages().paths.byRecipe)")
-check("Specialization: By recipe opens plan payoff, still in Craft", AuctionIQ.LedgerUI.View() == "plans" and AuctionIQ.LedgerUI.Group() == "Craft" and AuctionIQ.LedgerUI.Section() == "operations")
-pt = L.eval("AuctionIQ.AnalyticsViews.PlanText")
-check("a plan's effect on a recipe: Concentration saved, quality without it, else profit",
-      plain(pt(L.eval("{ label = 'Flasks', saves = 12, from = 100, to = 100 }"))) == "Your plan (Flasks) saves 12 Concentration a craft."
-      and plain(pt(L.eval("{ label = 'Flasks', quality = 2, from = 10000, to = 30000 }"))).startswith("Your plan (Flasks) makes it Q2 without Concentration, +")
-      and "takes it from" in plain(pt(L.eval("{ label = 'Flasks', from = 10000, to = 30000 }"))))
-run('AuctionIQ.PathsUI.Open()')
-check("paths tab draws the tree with the plan on it",
-      len(drawn) == 2 and drawn[0].planned and drawn[0].steps.startswith("1") and ">" in drawn[0].rank)
-# Paths with the profession window closed: your professions from the game, the tree as you've spent it
-run("""STUB.oldOpen = AuctionIQ.OpenProfessionID; AuctionIQ.OpenProfessionID = function() return nil end
-function GetProfessions() return 1, 2 end
-function GetProfessionInfo(i) if i == 1 then return "Alchemy", 0, 1, 1, 0, 0, 171 end return "Herbalism", 0, 1, 1, 0, 0, 182 end""")
-profs = [(p.id, p.name) for p in AuctionIQ.PathsUI.Professions().values()]
-check("paths: reads your professions from the game, only ones with trees", profs == [(2906, "Alchemy")])
-check("paths: shows a profession without its window open", AuctionIQ.PathsUI.Prof() == 2906 and len(list(AuctionIQ.PathsUI.Refresh().values())) == 2)
-run('AuctionIQ.PathsUI.Run("potions")')
-check("paths: planning asks for the profession window", "Open Alchemy" in plain(AuctionIQ.PathsUI.Text()))
-run("AuctionIQ.OpenProfessionID = STUB.oldOpen; GetProfessions = nil; GetProfessionInfo = nil")
-groups = list(AuctionIQ.Paths.GoalGroups(2906).values())
-check("paths picker: recipes in main groups", [g.name for g in groups] == ["Potions", "Flasks & Phials", "Oils", "Other"])
-check("paths picker: each profession has its own groups", L.eval('AuctionIQ.Paths.MainGroup("Weapon Enchants", 2909)') == "Enchants"
+check("recipe groups: each profession has its own", L.eval('AuctionIQ.Paths.MainGroup("Potions", 2906)') == "Potions"
+      and L.eval('AuctionIQ.Paths.MainGroup("Weapon Enchants", 2909)') == "Enchants"
       and L.eval('AuctionIQ.Paths.MainGroup("Armor Kits", 2915)') == "Armor Kits" and L.eval('AuctionIQ.Paths.MainGroup("Leather Armor", 2915)') == "Armor"
       and L.eval('AuctionIQ.Paths.MainGroup("Appendix II - Stats", 2913)') is None and L.eval('AuctionIQ.Paths.MainGroup("Powerful Peridots", 2914)') == "Gems")
-# Presets: a build per focus from your market, ranked by Monte Carlo
-run("STUB.oldOpenP = AuctionIQ.OpenProfessionID; AuctionIQ.OpenProfessionID = function() return 2906 end")
-foc = [f.key for f in AuctionIQ.Presets.Focuses(2906).values()]
-check("presets: one per main group with recipes (Other left out)", foc == ["Potions", "Flasks & Phials", "Oils"] or foc == ["Potions", "Flasks & Phials"])
-ok = L.eval("AuctionIQ.Presets.Build(2906, nil, true)")
-pl, stale = L.eval("AuctionIQ.Presets.List(2906)")
-pl = list(pl.values())
-check("presets: worked out and saved, fresh", ok is True and len(pl) >= 2 and stale is False and all(p.steps is not None for p in pl))
-check("presets: each has gold a day with a range from the simulations, and wins adding up to all of them",
-      all(p.p10 <= p.mean <= p.p90 for p in pl) and abs(sum(p.wins for p in pl) - 1) < 1e-9)
-fl = L.eval("AuctionIQ.Presets.Get(2906, 'Flasks & Phials')")
-check("presets: the flask build puts points in the flask node", fl is not None and len(fl.steps) > 0 and fl.steps[1].node == 900 and fl.final > fl.start)
-check("presets: the same draw for the same item and run (a fair head to head)",
-      L.eval("AuctionIQ.Presets.Draw(7, 10, 1, 0.2)") == L.eval("AuctionIQ.Presets.Draw(7, 10, 1, 0.2)")
-      and L.eval("AuctionIQ.Presets.Draw(7, 10, 1, 0.2)") != L.eval("AuctionIQ.Presets.Draw(8, 10, 1, 0.2)"))
-mean = L.eval("""(function() local s = 0 for r = 1, 4000 do s = s + AuctionIQ.Presets.Draw(r, 55, 1, 0.3) end return s / 4000 end)()""")
-check("presets: a price draw averages out to the price itself", abs(mean - 1) < 0.03)
-check("presets: a plan to show from a saved preset, without planning again", len(L.eval("AuctionIQ.Presets.AsPlan(2906, AuctionIQ.Presets.Get(2906, 'Flasks & Phials'))").steps) == len(fl.steps))
-memo_n = L.eval("""(function()
-  local P = AuctionIQ.Paths
-  local memo = {}
-  local a = P.Plan({ goal = "flasks", points = 20, sync = true, prof = 2906, memo = memo })
-  local n1 = P.stats.evals
-  local b = P.Plan({ goal = "flasks", points = 20, sync = true, prof = 2906, memo = memo })
-  local n2 = P.stats.evals
-  local c = P.Plan({ goal = "flasks", points = 20, sync = true, prof = 2906 })
-  local same = #a.steps == #b.steps and a.final == b.final and b.final == c.final and #c.steps == #a.steps
-  return n2 - n1, same
+check("the knowledge point planner is gone: no Paths page, no tree badges, no planner",
+      AuctionIQ.PathsUI is None and AuctionIQ.SpecOverlay is None and AuctionIQ.Paths.Plan is None and AuctionIQ.Spec.Delta is None
+      and AuctionIQ.LedgerUI.ViewDef("paths") is None and AuctionIQ.LedgerUI.ViewDef("plans") is None)
+old = L.eval("""(function()
+  local db = { queue = {}, plans = { ["Me:2906"] = {} }, presets = { [2906] = {} }, yieldLog = { [2909] = {} },
+    settings = { paths = { [2909] = {} }, presetsAuto = true },
+    characters = { me = { professions = { [2906] = { spec = { nodes = {}, tabs = {}, layout = {} } } } } } }
+  AuctionIQ.Tidy(db, 0)
+  local spec = db.characters.me.professions[2906].spec
+  return db.plans == nil and db.presets == nil and db.yieldLog == nil and db.settings.paths == nil
+    and db.settings.presetsAuto == nil and spec.layout == nil and spec.tabs == nil and spec.nodes ~= nil
 end)()""")
-check("paths: a recipe at the same ranks is worked out once (a plan sharing the answers asks the advisor nothing new), same plan",
-      memo_n[0] == 0 and memo_n[1] is True)
-bg = L.eval("""(function()
-  local AuctionIQ = AuctionIQ
-  local function dump()
-    local out = {}
-    for _, p in ipairs((AuctionIQ.Presets.List(2906))) do
-      local st = {}
-      for _, s in ipairs(p.steps) do st[#st + 1] = s.node .. ":" .. s.from .. ">" .. s.to end
-      out[#out + 1] = string.format("%s %.4f %.4f %.4f|%s", p.key, p.final, p.mean, p.wins, table.concat(st, ","))
-    end
-    return table.concat(out, ";")
-  end
-  local before = dump()
-  local saved = AuctionIQ.db.presets
-  AuctionIQ.db.presets = {}
-  -- a frame budget of 0: every advisor run ends the frame, the most a plan can be split
-  local budget = AuctionIQ.Paths.BUDGET_MS
-  AuctionIQ.Paths.BUDGET_MS = 0
-  AuctionIQ.Presets.Build(2906)
-  local frames = 0
-  while AuctionIQ.Presets.Running() and frames < 100000 do STUB.RunTimers(); frames = frames + 1 end
-  AuctionIQ.Paths.BUDGET_MS = budget
-  local after = dump()
-  AuctionIQ.db.presets = saved
-  return before == after, frames
-end)()""")
-check("presets: worked out in the background, split over frames, they come out the same as all at once", bg[0] is True and bg[1] > 5)
-check("presets: not worked out with the profession closed", L.eval("(AuctionIQ.Presets.Build(2909, nil, true))") is None)
-run("AuctionIQ.Paths.ClearCurrent(2906); AuctionIQ.PathsUI.Open(); AuctionIQ.PathsUI.Pick('Flasks & Phials', { 10 })")
-pt = [plain(l) for l in AuctionIQ.PathsUI.Text().split("\n")]
-check("specialization: picking a group with a preset shows it at once, with its simulations",
-      pt[0].startswith("Preset: Flasks & Phials") and any("market simulations" in l for l in pt) and AuctionIQ.Paths.Current(2906).preset is not None)
-run("AuctionIQ.Paths.ClearCurrent(2906); AuctionIQ.UI.Pages().paths.presets.scripts.OnClick()")
-pt = plain(AuctionIQ.PathsUI.Text())
-check("specialization: the presets list, best on your market first", "Presets for your market" in pt and "1. " in pt and "best in" in pt)
-cp, spent = L.eval("AuctionIQ.PathsUI.NodeClick(900, 'LeftButton', true)")
-ct = plain(AuctionIQ.PathsUI.Text())
-check("tree calculator: shift-click adds 5 points, marked on the tree, with gold a day for the focus",
-      spent == 5 and cp.steps[1].node == 900 and "Tree calculator: +5 points" in ct and "a day, now" in ct)
-cp, spent = L.eval("AuctionIQ.PathsUI.NodeClick(900, 'RightButton', false)")
-check("tree calculator: right-click takes one off", spent == 4)
-for _ in range(6): L.eval("AuctionIQ.PathsUI.NodeClick(900, 'RightButton', false)")
-cp, spent = L.eval("AuctionIQ.PathsUI.NodeClick(900, 'RightButton', false)")
-check("tree calculator: never below the points you've spent", spent == 0)
-run("AuctionIQ.Paths.ClearCurrent(2906)")
-run("AuctionIQ.OpenProfessionID = STUB.oldOpenP")
-# Disenchanting: a gathering path, valued by the share of rank 2 materials
-run("""STUB.oldTree = AuctionIQ.Spec.Tree
-AuctionIQ.SpecData[2909] = { name = "Enchanting", recipes = {}, nodes = {
-  [107649] = { nodeID = 107649, maxRank = 10, base = true, stats = { gatherskill = 1 } },
-  [107648] = { nodeID = 107648, maxRank = 10, base = true, stats = { gatherskill = 1 } },
-  [107647] = { nodeID = 107647, maxRank = 10, base = true, stats = { gatherskill = 1 } },
-  [107646] = { nodeID = 107646, maxRank = 10, base = true, stats = { gatherskill = 1 } },
-  [107634] = { nodeID = 107648, maxRank = 1, unlock = 5, stats = {}, text = "You have a chance to create more Eversinging Dust." } } }
-AuctionIQ.Spec.Tree = function(prof) if prof ~= 2909 then return STUB.oldTree(prof) end
-  return { unspent = 10, nodes = { [107649] = { name = "Disenchanting Delegate", rank = 0, max = 10, perks = {}, available = true },
-    [107648] = { name = "Dust Deliverer", rank = 0, max = 10, perks = { [107634] = 5 }, parent = 107649 },
-    [107647] = { name = "Shard Supplier", rank = -1, max = 10, perks = {}, parent = 107649 },
-    [107646] = { name = "Crystal Collector", rank = -1, max = 10, perks = {}, parent = 107649 } } } end
-STUB.prices['i:243599'] = { formula_value = 10000 }; STUB.prices['i:243600'] = { formula_value = 30000 }
-AuctionIQ.Prices.ClearCache()""")
-check("disenchanting: a goal for Enchanting", L.eval('(AuctionIQ.Paths.Yield(2909, "disenchanting"))') is not None
-      and L.eval('(AuctionIQ.Paths.Yield(2906, "disenchanting"))') is None and L.eval('(AuctionIQ.Paths.Yield(2909, "potions"))') is None)
-check("disenchanting: in the Enchanting picker", any(g.name == "Disenchanting" and g["yield"] for g in AuctionIQ.Paths.GoalGroups(2909).values()))
-dp = AuctionIQ.Paths.Plan(L.eval('{ goal = "disenchanting", points = 0, sync = true, prof = 2909 }'))
-check("disenchanting: plan puts points into dust when only dust sells", dp.steps[1].name in ("Disenchanting Delegate", "Dust Deliverer")
-      and dp.final > dp.start and all(s.name not in ("Shard Supplier", "Crystal Collector") for s in dp.steps.values()))
-check("disenchanting: describes the rank 2 share and the perk", any("rank 2 share" in plain(l) for l in dp.text.values())
-      and any("more Eversinging Dust" in plain(l) for l in dp.text.values()))
-check("disenchanting: default points finish its paths", AuctionIQ.Paths.PathCost(2909, L.eval("{}"), "disenchanting") == 42)
-# Disenchanting: what you really loot from items is recorded and used instead of the guess
-check("disenchanting: a starting guess before anything is seen", L.eval("(select(2, AuctionIQ.Paths.DailyYield(2909)))") == "guess")
-run("""local loot = { { "item:243599", 3, "Item-1-2-3" }, { "item:243600", 1, "Item-1-2-3" }, { "item:243600", 5, "Creature-0-1" } }
-GetNumLootItems = function() return #loot end
-GetLootSlotLink = function(i) return loot[i][1] end
-GetLootSlotInfo = function(i) return nil, nil, loot[i][2] end
-GetLootSourceInfo = function(i) return loot[i][3], 1 end
-AuctionIQ.Paths.RecordLoot(86400 * 100)""")
-ob = L.eval("(AuctionIQ.Paths.Observed(2909, 86400 * 100))")
-check("disenchanting: only loot out of items counts", ob.dust.n == 4 and abs(ob.dust.share - 0.25) < 1e-9 and ob.shard.n == 0)
-run("STUB.realTime = time; time = function() return 86400 * 100 end")
-check("disenchanting: plans use what was really disenchanted", L.eval("(select(2, AuctionIQ.Paths.DailyYield(2909)))") == "seen")
-dp2 = AuctionIQ.Paths.Plan(L.eval('{ goal = "disenchanting", points = 0, sync = true, prof = 2909 }'))
-check("disenchanting: the plan starts from your real rank 2 share", any("you really got (Eversinging Dust 25%)" in plain(l) for l in dp2.text.values())
-      and dp2.startPer.dust.share == 0.25)
-run("AuctionIQ.Paths.SetDailyYield(2909, { dust = 10, shard = 1, crystal = 0 })")
-check("disenchanting: /aiq de by hand wins", L.eval("(select(2, AuctionIQ.Paths.DailyYield(2909)))") == "set")
-run("AuctionIQ.Paths.SetDailyYield(2909, nil); time = STUB.realTime; GetNumLootItems = nil")
-run("AuctionIQ.Spec.Tree = STUB.oldTree")
-cost = AuctionIQ.Paths.PathCost(2906, L.eval("{ 10 }"))
-check("paths: default points finish the path for the goal", cost > 0 and AuctionIQ.Paths.PathCost(2906, L.eval("{ }")) == 0)
-run('AuctionIQ.PathsUI.Pick("Flasks & Phials", { 10 })')
-check("picking a group plans it", AuctionIQ.PathsUI.DefaultPoints(L.eval("{ 10 }")) == max(0, cost - AuctionIQ.Spec.Tree(2906).unspent))
-run("""STUB.btn = CreateFrame("Button"); STUB.btn:Show()
-ProfessionsFrame = CreateFrame("Frame"); ProfessionsFrame.SpecPage = CreateFrame("Frame"); ProfessionsFrame.SpecPage:Show()
-function ProfessionsFrame.SpecPage:GetTalentButtonByNodeID(id) return id == 900 and STUB.btn or nil end""")
-check("game's spec tab gets a badge on each planned node", AuctionIQ.SpecOverlay.Refresh() == 1)
-run('AuctionIQ.Paths.ClearCurrent(2906)')
-check("clearing the plan takes the badges off", AuctionIQ.SpecOverlay.Refresh() == 0)
-run('ProfessionsFrame = nil; AuctionIQ.PathsUI.Toggle()')
+check("saved plans, presets, the disenchant log and old tree layouts are dropped", old is True)
 
 # Top gear
 c = AuctionIQ.Gear.Candidates()
@@ -2747,7 +2564,7 @@ run("AuctionIQ.UI.Page('ledger', 'perf')")
 check("Performance opens in Accounting, Statements", LUI.Section() == "ledger" and LUI.View() == "perf" and LUI.Group() == "Statements")
 run("AuctionIQ.UI.Page('operations', 'markets')")
 check("a view named on the wrong tab opens where it lives: Market trends in Accounting", LUI.Section() == "ledger" and LUI.View() == "markets" and LUI.Group() == "Markets")
-for view, (sec, group) in {"results": ("ledger", "Statements"), "scenarios": ("operations", "Craft"), "paths": ("operations", "Craft"),
+for view, (sec, group) in {"results": ("ledger", "Statements"), "scenarios": ("operations", "Craft"),
         "post": ("ledger", "Markets"), "risk": ("ledger", "Markets"), "professions": ("operations", "Craft")}.items():
     run(f"AuctionIQ.UI.Page('operations', '{view}')")
     check(f"view {view} opens {sec}, {group}", LUI.Section() == sec and LUI.View() == view and LUI.Group() == group and AuctionIQ.UI.IsShown())
@@ -2795,10 +2612,11 @@ for cmd in ("markets", "trade"):
     check("/aiq %s opens Accounting > Markets" % cmd, LUI.Section() == "ledger" and LUI.View() == "markets")
 run("AuctionIQ.UI.Page('operations', 'professions')")
 navshown = [plain(b.text.t) for b in L.eval("AuctionIQ.UI.Pages().ledger.nav").values() if b.shown]
-check("Craft: only Compare crafts and Specialization in the nav; the weekly checklist opens under Craft", navshown == ["Compare crafts", "Specialization"]
+check("Craft: Compare crafts and Weekly knowledge in the nav", navshown == ["Compare crafts", "Weekly knowledge"]
       and LUI.Group() == "Craft" and LUI.View() == "professions")
-run("AuctionIQ.UI.Page('operations', 'paths'); AuctionIQ.UI.Pages().paths.weekly.scripts.OnClick()")
-check("Specialization: its Weekly button opens the weekly knowledge checklist", LUI.View() == "professions" and LUI.Group() == "Craft")
+for cmd in ("paths", "plan potions"):
+    run("AuctionIQ.UI.Page('today'); SlashCmdList.AUCTIONIQ('%s')" % cmd)
+    check("/aiq %s no longer opens a planner" % cmd, AuctionIQ.LedgerUI.View() != "paths" and AuctionIQ.PathsUI is None)
 run("AuctionIQ.UI.Page('operations', 'shopping')")
 navshown = [plain(b.text.t) for b in L.eval("AuctionIQ.UI.Pages().ledger.nav").values() if b.shown]
 check("Queue: the queue, its shopping list and restock plans", LUI.Group() == "Queue" and navshown == ["Queue", "Shopping list", "Restock plans"])
@@ -3189,12 +3007,6 @@ check("scan: can make counts the scarcest reagent", cr[1] == 3 and cr[3] == 902)
 check("scan: with Concentration, a finishing reagent or the points cap it", cr[2] == 1 and cr[4] == 903)
 cr2 = L.eval("{ AuctionIQ.Scan.Craftable({ concAccounts = { reagents = { { itemID = 901, n = 1 } } }, concentration = 300 }, 650) }")
 check("scan: Concentration points can be the limit", cr2[2] == 2 and cr2[4] == "concentration")
-
-# paths: profession trees that report every node at 0,0 get a tidy tree layout
-lay = L.eval("AuctionIQ.TreeView.Layout({ nodes = { 1, 2, 3, 4 } }, { [1] = { x = 0, y = 0 }, [2] = { x = 0, y = 0, parent = 1 }, [3] = { x = 0, y = 0, parent = 1 }, [4] = { x = 0, y = 0, parent = 2 } })")
-check("paths tree: root on top, children a row below, spread out", lay[1].y == 0 and lay[2].y == 1 and lay[4].y == 2 and lay[2].x != lay[3].x and lay[1].x == (lay[2].x + lay[3].x) / 2)
-lay2 = L.eval("AuctionIQ.TreeView.Layout({ nodes = { 1, 2 } }, { [1] = { x = 10, y = 5 }, [2] = { x = 40, y = 90, parent = 1 } })")
-check("paths tree: the game's own positions win when it gives them", lay2[2].x == 40 and lay2[2].y == 90)
 
 # Queue first crafts and work orders
 run("AuctionIQ.Queue.Clear(); STUB.recipeIDs = { 10 }; local g = C_TradeSkillUI.GetRecipeInfo; STUB.oldInfo = g; C_TradeSkillUI.GetRecipeInfo = function(id) local i = g(id); if id == 10 then i.firstCraft = true end return i end")
@@ -3824,7 +3636,7 @@ run("AuctionIQ.AdvisorUI.Show(10); AuctionIQ.AdvisorUI.RowClick(2); AuctionIQ.Ad
 check("layout: the advisor's batch pane is showing a suggestion", plain(L.eval("AuctionIQ.AdvisorUI.PaneTitle()")).startswith(("Make ", "Don't craft", "No sale rate")))
 audit("advisor batch pane")
 run("AuctionIQ.AdvisorUI.SetPane('notes')")
-for v in ["inventory", "sales", "income", "purchases", "expense", "expired", "cancelled", "pl", "all", "perf", "results", "post", "performance", "batches", "drivers", "capital", "crafting", "scenarios", "queue", "shopping", "restock", "professions", "paths", "plans", "overview", "statement", "balance", "cashflow"]:
+for v in ["inventory", "sales", "income", "purchases", "expense", "expired", "cancelled", "pl", "all", "perf", "results", "post", "performance", "batches", "drivers", "capital", "crafting", "scenarios", "queue", "shopping", "restock", "professions", "overview", "statement", "balance", "cashflow"]:
     run(f"AuctionIQ.UI.Page('ledger', '{v}')")
     audit("view " + v)
 check("resize: a grip in the corner, the size kept between 0.6 and 1.6 and saved",
@@ -3835,7 +3647,7 @@ check("resize: taller shows more table rows, the footer stays inside the page",
       and AuctionIQ.UI.SetHeight(100) == 600 and AuctionIQ.LedgerUI.SetRows(None) == 24)
 w2, h2 = AuctionIQ.UI.SetSize(1400, 900)
 check("resize: wider and taller, every page laid out again for the size",
-      (w2, h2) == (1400, 900) and AuctionIQ.UI.Pages().ledger.w == 1376 and AuctionIQ.UI.Pages().paths.w == 1376 - 172
+      (w2, h2) == (1400, 900) and AuctionIQ.UI.Pages().ledger.w == 1376 and AuctionIQ.UI.Pages().plan.w == 1376 - 172
       and AuctionIQ.UI.Pages().dashboard.w == 1376 and AuctionIQ.UI.IsShown())
 run("AuctionIQ.UI.Page('ledger', 'sales')")
 heads = [h for h in AuctionIQ.UI.Pages().ledger.heads.values() if h.shown]
@@ -3843,7 +3655,7 @@ check("resize: table columns spread across a wider window", len(heads) > 2 and m
 for tab in ["today", "research", "operations", "ledger", "report", "settings"]:
     run(f"AuctionIQ.UI.Page('{tab}')")
     audit("large " + tab)
-for v in ["professions", "paths", "plans", "sales", "queue"]:
+for v in ["professions", "sales", "queue"]:
     run(f"AuctionIQ.UI.Page('ledger', '{v}')")
     audit("large view " + v)
 check("resize: never smaller than the normal size", AuctionIQ.UI.SetSize(100, 100) == (920, 600) or tuple(AuctionIQ.UI.SetSize(100, 100)) == (920, 600))
@@ -4244,16 +4056,6 @@ check("advisor: no finishing reagents means one build, not two", calls > 0 and c
 run("AuctionIQ.AdvisorUI.Show(11, true)")
 run("AuctionIQ.AdvisorUI.ShowOrder({ orderID = 88, spellID = 10, minQuality = 1, tipAmount = 50000000, consortiumCut = 0, reagents = {} })")
 check("advisor: opening an order for a different recipe keeps its order", L.eval("AuctionIQ.AdvisorUI.Current() and AuctionIQ.AdvisorUI.Current().order ~= nil") is True)
-
-# knowledge paths: a day's Concentration can't sell more than demand
-run("""STUB.oldDU = AuctionIQ.Scan.DailyUnits; AuctionIQ.Scan.DailyUnits = function() return 1 end
-STUB.oldEval = AuctionIQ.Advisor.Evaluate
-AuctionIQ.Advisor.Evaluate = function() return { made = 1, best = { profit = 1000, item = 1 },
-  bestConc = { profit = 1100, perPoint = 1100 / 30, avgConcentration = 30, concentration = 30, item = 1 } } end
-STUB.oldDelta = AuctionIQ.Spec.Delta; AuctionIQ.Spec.Delta = function() return {} end""")
-pv = L.eval("AuctionIQ.Paths.Value({ recipes = { 1 }, models = { [1] = {} }, prof = 2906, tree = {} }, {})")
-run("AuctionIQ.Scan.DailyUnits = STUB.oldDU; AuctionIQ.Advisor.Evaluate = STUB.oldEval; AuctionIQ.Spec.Delta = STUB.oldDelta")
-check("paths: Concentration only replaces crafts the demand can sell", abs(pv[0] - 1100) < 1e-6)
 
 # the craft log prices the reagents the craft really used
 run("AuctionIQ.AdvisorUI.Show(10, true)")
@@ -5513,11 +5315,13 @@ AuctionIQ.db.scans = { [990001] = { at = time(), min = 5, market = 5, qty = 3, f
 AuctionIQ.db.postAdvice = AuctionIQ.db.postAdvice or {}
 table.insert(AuctionIQ.db.postAdvice, { id = 990003, action = 'post' })
 AuctionIQ.Me().professions[999] = { name = 'Midnight Tailoring', parent = 'Tailoring' }
+STUB.oldGP, STUB.oldGPI = GetProfessions, GetProfessionInfo
+GetProfessions, GetProfessionInfo = nil, nil
 STUB.noProfs = AuctionIQ.Cleanup.Professions()
 GetProfessions = function() return 1, 2, nil, nil, 3 end
 GetProfessionInfo = function(i) return ({ "Alchemy", "Enchanting", "Cooking" })[i] end
 STUB.cleanup = AuctionIQ.Cleanup.Run()
-GetProfessions, GetProfessionInfo = nil, nil""")
+GetProfessions, GetProfessionInfo = STUB.oldGP, STUB.oldGPI""")
 sc = L.eval("AuctionIQ.db.scans")
 check("cleanup: a browse-only scan nothing uses goes; a full search and an item with post advice stay",
       sc[990001] is None and sc[990002] is not None and sc[990003] is not None and L.eval("STUB.cleanup.scans") >= 1)

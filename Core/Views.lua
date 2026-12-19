@@ -477,7 +477,7 @@ end
 -- The selected craft in Operations > Craft > Compare crafts: the same result the Crafting Advisor
 -- shows when that recipe is open in the profession window (live), else the last scan, labelled with
 -- its character and age. How many to make, what it costs and risks, whether Concentration is worth
--- it, and what a knowledge plan changes; its buttons queue the batch and save the decision.
+-- it; its buttons queue the batch and save the decision.
 
 --- The live advisor result for a recipe, if the profession window has it open: result, row.
 function AV.LiveFor(recipeID)
@@ -485,31 +485,6 @@ function AV.LiveFor(recipeID)
 	if not (a and recipeID and a.recipeID == recipeID and not a.order and not a.sim) then return nil end
 	if ProfessionsFrame and ProfessionsFrame.IsShown and not ProfessionsFrame:IsShown() then return nil end
 	return a, (AuctionIQ.AdvisorUI.SelectedRow and AuctionIQ.AdvisorUI.SelectedRow()) or a.best
-end
-
---- What a knowledge plan does to this craft: { from, to, char } or nil.
-function AV.PlanFor(item)
-	for _, sum in pairs(AuctionIQ.db.plans or {}) do
-		for _, r in ipairs(sum.rows or {}) do
-			local saves = r.concQ and r.fromConc and r.toConc and r.fromConc - r.toConc >= 1 and math.floor(r.fromConc - r.toConc + 0.5) or nil
-			local qUp = r.fromQ and r.toQ and r.toQ > r.fromQ and r.toQ or nil
-			if r.id == item and (saves or qUp or (r.toProfit and r.fromProfit and math.abs(r.toProfit - r.fromProfit) >= 1)) then
-				return { from = r.fromProfit, to = r.toProfit, char = sum.char, label = sum.label, saves = saves, quality = qUp }
-			end
-		end
-	end
-end
-
---- A plan's effect on one recipe, in a line: "This plan saves 12 Concentration a craft", "... makes it
---- Q2 without Concentration", else its profit now and planned.
-function AV.PlanText(plan)
-	local M = AuctionIQ.FormatMoney
-	local name = "Your plan (" .. (plan.label or "Paths") .. ")"
-	local d = plan.from and plan.to and plan.to - plan.from
-	local more = d and math.abs(d) >= 1 and string.format(", %s%s a craft", d >= 0 and "+" or "", M(d)) or ""
-	if plan.quality then return string.format("%s makes it Q%d without Concentration%s.", name, plan.quality, more) end
-	if plan.saves then return string.format("%s saves %d Concentration a craft%s.", name, plan.saves, more) end
-	return string.format("%s takes it from %s to %s a craft.", name, M(plan.from or 0), M(plan.to or 0))
 end
 
 --- Rescan the profession a Compare crafts row came from. Returns ok, what happened.
@@ -642,10 +617,9 @@ function AV.CraftDetail(d, ctx)
 		{ string.format("Price -%d%%", math.floor(s.price * 100 + 0.5)), signed(x.priceDown), tip = AV.ScenarioTip(x, "down") },
 		{ "Both", signed(x.both), tip = AV.ScenarioTip(x, "both") },
 		{ "Room to rise", x.breakEven == math.huge and "any" or ("+" .. pct(x.breakEven)), tip = AV.ScenarioTip(x, "room") } }
-	local plan = AV.PlanFor(x.id)
 	local why = sc and (sug and sug.why and (sug.why .. " ") or "") or (sug and sug.why) or "No sale price in this scan, so no batch size."
 	if sel.from then why = "From " .. sel.from .. ". " .. why end
-	local note = (plan and (AV.PlanText(plan) .. " ") or "") .. why
+	local note = why
 	local what = string.format("%d %s%s", n, n == 1 and "craft" or "crafts", sel.conc and " with Concentration" or "")
 	local actions = { { label = "Queue " .. what,
 		tip = "Add exactly this: " .. what .. " of " .. (x.name or "?") .. (live and ", the reagents and quality the profession window shows" or ", from " .. (x.char or "?") .. "'s scan")
@@ -923,14 +897,9 @@ LUI.Register("ledger", AV.VIEWS, {})
 -- Markets (what you hold and the market around it: trends, risk, where gold earns most, what to post)
 -- explains your stock, so it sits in Accounting beside the Ledger. Old links to these views still
 -- open them there, through LedgerUI.SectionOf.
--- Craft here is only what crosses characters: Compare crafts and Specialization. Scanning, the advisor,
+-- Craft here is only what crosses characters: Compare crafts and the weekly knowledge checklist. Scanning, the advisor,
 -- work orders and the queue live in the window docked beside the profession window.
-LUI.Register("operations", {}, { "scenarios", "paths" }, "Craft")
--- Plan payoff by recipe and the weekly knowledge checklist open from Specialization, so they sit in
--- Craft without a nav line of their own
-for _, k in ipairs({ "plans", "professions" }) do
-	if LUI.ViewDef(k) then LUI.ViewDef(k).parent = "Craft" end
-end
+LUI.Register("operations", {}, { "scenarios", "professions" }, "Craft")
 LUI.Register("ledger", {}, { "markets", "marketgroups", "risk", "capitalplan", "post", "rules" }, "Markets")
 LUI.Register("operations", {}, { "queue", "shopping", "restock" }, "Queue")
 LUI.Order("operations", { "Craft", "Queue" })

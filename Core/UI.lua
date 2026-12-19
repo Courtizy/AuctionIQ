@@ -704,16 +704,14 @@ function build()
 	frame.gold:SetPoint("RIGHT", settings, "LEFT", -10, 0)
 	local function buildGroups(p) pages.groups = p; AuctionIQ.GroupsUI.Build(p, fs, panel) end
 	local function buildPlan(p) pages.plan = p; AuctionIQ.PlanUI.Build(p, fs, panel) end
-	-- the Paths page is its own addon (AuctionIQ_Paths): built the first time it's shown (UI.PathsReady)
-	local function buildPaths(p) pages.paths = p end
 	local function buildPerf(p) pages.perf = p; if AuctionIQ.Performance then AuctionIQ.Performance.Build(p, fs) end end
 	local function buildSettings(p) pages.settings = p; AuctionIQ.SettingsUI.Build(p, fs, panel) end
-	for _, b in ipairs({ buildDashboard, buildLedger, buildGroups, buildPlan, buildPaths, buildPerf, buildSettings }) do
+	for _, b in ipairs({ buildDashboard, buildLedger, buildGroups, buildPlan, buildPerf, buildSettings }) do
 		local p = CreateFrame("Frame", nil, frame)
 		p:SetPoint("TOPLEFT", 12, -36)
 		p:SetSize(W - 24, H - 48 - UI.FOOT_EXTRA)
-		-- the Report, Knowledge and Paths sit in a tab's table page, right of its nav
-		if b == buildPlan or b == buildPaths or b == buildPerf then
+		-- the Report and Knowledge sit in a tab's table page, right of its nav
+		if b == buildPlan or b == buildPerf then
 			p:ClearAllPoints()
 			p:SetPoint("TOPLEFT", 12 + 172, -36)
 			p:SetSize(W - 24 - 172, H - 48 - UI.FOOT_EXTRA)
@@ -1200,7 +1198,6 @@ function UI.Refresh()
 	UI.RenderConcFooter()
 	if page == "today" then return refreshDashboard()
 	elseif beside == "plan" then refreshLedger(); return AuctionIQ.PlanUI.Refresh()
-	elseif beside == "paths" then refreshLedger(); if not UI.PathsReady() then return end; return AuctionIQ.PathsUI.Refresh()
 	elseif beside == "perf" then refreshLedger(); return AuctionIQ.Performance.Refresh()
 	elseif page == "settings" then return settingsView == "groups" and AuctionIQ.GroupsUI.Refresh() or AuctionIQ.SettingsUI.Refresh()
 	else return refreshLedger() end
@@ -1229,7 +1226,7 @@ function UI.LayoutSubTabs()
 		end
 		b:SetShown(g ~= nil)
 	end
-	for k, left in pairs({ ledger = 12, plan = 12 + 172, paths = 12 + 172, perf = 12 + 172 }) do
+	for k, left in pairs({ ledger = 12, plan = 12 + 172, perf = 12 + 172 }) do
 		local p = pages[k]
 		if p then
 			p:ClearAllPoints()
@@ -1262,17 +1259,6 @@ function UI.Go(tab, view, focus)
 	local ok = choose(tab, view, focus)
 	if ok and frame then UI.Refresh() end
 	return ok
-end
-
---- Load the Paths page's addon and build the page, the first time it's needed. False when it
---- couldn't load (AuctionIQ.Paths.Load says why once).
-local pathsBuilt
-function UI.PathsReady()
-	if pathsBuilt then return true end
-	if not (pages.paths and AuctionIQ.Paths.Load()) then return false end
-	AuctionIQ.PathsUI.Build(pages.paths)
-	pathsBuilt = true
-	return true
 end
 
 --- Show a tab: "today" (the Dashboard), "operations" or "ledger" (Accounting),

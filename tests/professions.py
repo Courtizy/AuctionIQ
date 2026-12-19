@@ -33,8 +33,8 @@ pf = L.eval("""(function()
     for recipeID, perks in pairs(data.recipes) do
       r.recipes = r.recipes + 1
       for _, perkID in ipairs(perks) do if not data.nodes[perkID] then r.badPerk = r.badPerk + 1 end end
-      local ok0, s0 = pcall(AuctionIQ.Spec.RecipeStats, pid, zero, AuctionIQ.Spec.Ranks(zero), recipeID)
-      local ok1, s1 = pcall(AuctionIQ.Spec.RecipeStats, pid, full, AuctionIQ.Spec.Ranks(full), recipeID)
+      local ok0, s0 = pcall(AuctionIQ.Spec.RecipeStats, pid, zero, {}, recipeID)
+      local ok1, s1 = pcall(AuctionIQ.Spec.RecipeStats, pid, full, {}, recipeID)
       if not (ok0 and ok1) then r.errs = r.errs + 1
       else
         for _, k in ipairs({ "skill", "multicraft", "resourcefulness", "ingenuity", "mcExtra", "resExtra", "refundExtra", "concReduce" }) do

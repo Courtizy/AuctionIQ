@@ -80,8 +80,6 @@ Deposits are estimated from the vendor price (15% per 12 hours), because TSM doe
 
 **Learning from results.** Every craft saves what was expected. Later sales are matched to it, and items that keep selling under the forecast are shaded down in the rankings.
 
-**Presets.** Each specialization preset is the knowledge point planner run for one focus, then tested in 200 market simulations: each draws selling prices, reagent costs and sales from how much the item's price has moved over the last 30 days. Every preset gets the same draws, so "wins" is a fair head to head.
-
 ## Saved data
 
 Everything stays on your PC in `WTF\Account\<account>\SavedVariables\AuctionIQ.lua`. AuctionIQ reads TSM's saved data but never writes to it, and sends nothing anywhere.
