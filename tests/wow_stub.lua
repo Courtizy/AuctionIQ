@@ -282,6 +282,8 @@ C_TradeSkillUI = {
 	-- Test Potion (11): skill 100 + 10 per top-quality unit, +10 with finishing reagent 221; quality 2
 	-- from 130. 20% Multicraft (+15% with finishing reagent 222), 20% Resourcefulness, 30% Ingenuity.
 	GetCraftingOperationInfo = function(recipeID, infos, _, concentrate)
+		-- the game answers nil with Concentration you can't afford (Midnight)
+		if concentrate and STUB.noConcAnswer then return nil end
 		local bonus, mc = STUB.extraSkill or 0, 220
 		for _, r in ipairs(infos) do
 			local id = r.reagent and r.reagent.itemID

@@ -509,6 +509,12 @@ fa = {a.itemID: a for a in AuctionIQ.Advisor.FinishingAdvice(pr).values()}
 check("finishing advice: every option with its gain, what you own and the verdict",
       set(fa) == {221, 222} and fa[221].own == 2 and fa[222].own == 0 and fa[222].picked and fa[222].verdict == "buy" and fa[222].gain > 0
       and "Multicraft" in fa[222].effect and "skill" in fa[221].effect)
+run("STUB.noConcAnswer = true")
+nc = AuctionIQ.Advisor.Analyze(11, L.eval('{ professionID = 2906 }'))
+ncr = [r for r in nc.rows.values() if r.concentration]
+check("no game answer with Concentration you can't afford: its cost comes from the plain answer",
+      len(ncr) > 0 and all(r.concentration > 0 and r.profit is not None for r in ncr))
+run("STUB.noConcAnswer = nil")
 run("STUB.lockedSlot = 77")
 lk = AuctionIQ.Advisor.Analyze(11, L.eval('{ professionID = 2906 }'))
 check("a finishing slot the game has locked is never filled", len(list(lk.best.finishing.values())) == 0 and len(list(lk.bestConc.finishing.values())) == 0)
