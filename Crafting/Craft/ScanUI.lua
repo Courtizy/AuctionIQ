@@ -166,7 +166,11 @@ function SUI.Select(recipeID)
 end
 function SUI.Selected() return selected end
 function SUI.SetQty(n) qty = math.max(1, math.min(999, math.floor(n or 1))); return SUI.Refresh() end
-function SUI.Qty() return qty or SUI.Suggest(selectedRow()) end
+function SUI.Qty()
+	-- the card's amount when it's showing this recipe (it suggests for the craft it queues)
+	local lp = SUI.lastPanel
+	return qty or (lp and lp.n and lp.recipeID == selected and lp.n) or SUI.Suggest(selectedRow())
+end
 
 local function click(i)
 	local r = data[i + offset]
@@ -1399,17 +1403,18 @@ local HELD_NOTE = "* you hold some: they cost what they'd sell for, since sellin
 --- How many to queue by default: a week of what sells, in crafts, capped by what you can make now
 --- (when that's known and above zero). At least 1.
 SUI.SUGGEST_DAYS = 7
-function SUI.Suggest(r)
+function SUI.Suggest(r, conc)
 	if not r or r.header then return 1 end
 	local units = r.dailyUnits or r.soldPerDay
 	local n = units and units > 0 and math.ceil(units * SUI.SUGGEST_DAYS / math.max(1, r.made or 1)) or 1
-	local can = r.bestCan
+	-- capped by what you can make of the craft being queued (conc given), else of the best pick
+	local can
+	if conc ~= nil then can = conc and r.canMakeConc or r.canMake else can = r.bestCan end
 	if can == nil then can = r.bestConc and r.canMakeConc or r.canMake end
 	if can and can > 0 then n = math.min(n, can) end
 	return math.max(1, math.min(999, n))
 end
 
--- The best pick of a row: the Concentration craft when it earns more a craft than the plain one.
 --- Concentration now for the open profession (the refill since it was last seen counted), or nil.
 function SUI.ConcentrationNow()
 	local profID = AuctionIQ.OpenProfessionID() or SUI.prof
@@ -1417,6 +1422,7 @@ function SUI.ConcentrationNow()
 	return prof and AuctionIQ.ConcentrationNow(prof) or nil
 end
 
+-- The best pick of a row: the Concentration craft when it earns more a craft than the plain one.
 local function usesConc(r)
 	if r.bestConc ~= nil then return r.bestConc end
 	return r.concProfit ~= nil and (r.profit == nil or r.concProfit > r.profit)
@@ -1425,14 +1431,15 @@ end
 --- The one thing that should change the call, or nil: a scan too old to buy on, selling the
 --- reagents you hold beating crafting, or a listing cheaper than making it. Only the first applies.
 SUI.STALE_HOURS = 12
-function SUI.Warning(r)
+function SUI.Warning(r, conc)
 	if not r then return nil end
+	if conc == nil then conc = usesConc(r) end
 	local M = AuctionIQ.FormatMoney
 	local age = r.at and time() - r.at
 	if age and age > SUI.STALE_HOURS * 3600 then
 		return string.format("Prices are from a scan %d hours old: scan again before you buy.", math.floor(age / 3600))
 	end
-	local acc = usesConc(r) and r.concAccounts or r.accounts
+	local acc = conc and r.concAccounts or r.accounts
 	local cs = acc and AuctionIQ.CraftOrSell(acc)
 	if cs and cs.verdict == "sell" then return "Selling your reagents beats crafting by " .. M(math.abs(cs.gain)) .. "." end
 	local save = r.bc and r.bc.save
@@ -1446,7 +1453,6 @@ end
 function SUI.RecipePanel(r, n)
 	if not r or r.header then return nil end
 	local T, M, S = AuctionIQ.Theme, AuctionIQ.FormatMoney, AuctionIQ.ShortMoney
-	n = n or qty or SUI.Suggest(r)
 	-- the Concentration craft: the one the scan picks, or, when Concentration doesn't pay here, the
 	-- best one anyway (alt), so both crafts always show
 	local cProfit = r.concProfit or r.altConcProfit
@@ -1458,6 +1464,7 @@ function SUI.RecipePanel(r, n)
 	local conc = usesConc(r) and not (short and r.profit)
 	local can = r.bestCan
 	if can == nil or (short and r.profit) then can = conc and r.canMakeConc or r.canMake end
+	n = n or qty or SUI.Suggest(r, conc)
 	local units = r.dailyUnits or r.soldPerDay
 	-- each craft's statement once: its tile hovers it
 	local cAcc = r.concAccounts or r.altConcAccounts
@@ -1499,7 +1506,7 @@ function SUI.RecipePanel(r, n)
 		local ok, why = SUI.ScanEntry(r, withConc)
 		local label = string.format("Queue %d", n)
 		local tip = (withConc and "Adds the Concentration craft" or "Adds the plain craft")
-			.. string.format(", with the reagents the scan picked. %d is a week of sales, capped by what you can make now; the arrows change it.", SUI.Suggest(r))
+			.. string.format(", with the reagents the scan picked. %d is a week of sales, capped by what you can make now; the arrows change it.", SUI.Suggest(r, withConc))
 		local shortID = withConc and (r.shortConc or r.shortItem) or r.shortItem
 		if can == 0 then
 			-- none now: queue them all and buy the reagents (the Shopping list has them)
@@ -1515,8 +1522,8 @@ function SUI.RecipePanel(r, n)
 			off = not ok and (why:sub(1, 1):upper() .. why:sub(2) .. ".") or nil,
 			run = function() return SUI.QueueSelected(withConc, n, r) end }
 	end
-	return { title = r.name or "?", item = (conc and r.concItem) or r.item or false,
-		tiles = tiles, chips = chips, warn = SUI.Warning(r), act = act,
+	return { title = r.name or "?", item = (conc and r.concItem) or r.item or false, n = n, recipeID = r.recipeID,
+		tiles = tiles, chips = chips, warn = SUI.Warning(r, conc), act = act,
 		actions = { act(conc), { label = "Details", tip = "Break-even, a price check, whether it will sell and what drives the cost.",
 			run = function() return SUI.SetDetails(true) end } } }
 end

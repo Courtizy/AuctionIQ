@@ -153,6 +153,9 @@ function Sc.Live(r)
 	end
 	local cp, cc = live(r.concAccounts)
 	if cp then v.concProfit, v.concCost = cp, cc end
+	-- the Concentration craft that didn't pay when scanned: today's prices too, as the card shows it
+	local ap = live(r.altConcAccounts)
+	if ap then v.altConcProfit = ap end
 	local avg = r.avgConcentration or r.concentration
 	local gpp = Sc.GainPerPoint(r)
 	if gpp and avg and avg > 0 then
