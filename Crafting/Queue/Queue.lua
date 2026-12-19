@@ -901,7 +901,7 @@ AuctionIQ.On("CRAFTINGORDERS_CLAIM_ORDER_RESPONSE", function(_, result, orderID)
 end)
 AuctionIQ.On("CRAFTINGORDERS_FULFILL_ORDER_RESPONSE", function(_, result, orderID)
 	local e = entryForOrder(orderID)
-	if okResult(result) then AuctionIQ.Orders.Forget(orderID) end
+	if okResult(result) then AuctionIQ.Orders.Forget(orderID, true) end
 	if not e then return end
 	setPending(e, nil)
 	if okResult(result) then

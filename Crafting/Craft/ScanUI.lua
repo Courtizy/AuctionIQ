@@ -1115,7 +1115,7 @@ local function refreshLists()
 		r.bg:SetShown(sel)
 		if r.mark then r.mark:SetShown(sel) end
 		if r.claim then
-			local state = d and mode == "orders" and SUI.ClaimState(d)
+			local state = d and mode == "orders" and not d.pending and SUI.ClaimState(d)
 			r.claim:SetShown(state and true or false)
 			if state then
 				r.claim:SetText(SUI.ClaimLabel(state, d))
@@ -1128,7 +1128,8 @@ local function refreshLists()
 			r.cells[2]:SetText(d.customer or d.from)
 			-- Have when you hold every reagent you supply, Need when any is short (the hover lists them)
 			r.cells[3]:SetText(SUI.ReagentsCell(d))
-			r.cells[4]:SetText(d.ok and money(d.profit) or T.Color("bad", d.learned == false and "not learned" or d.unpriced and "no price" or "can't reach"))
+			r.cells[4]:SetText(d.ok and money(d.profit) or d.pending and T.Color("muted", "working out...")
+				or T.Color("bad", d.learned == false and "not learned" or d.unpriced and "no price" or "can't reach"))
 			-- the Concentration the craft needs, as CraftSim: 0 when its reagents (and Shatter) reach the rank
 			r.cells[5]:SetText(d.ok and tostring(math.floor((d.concentration or 0) + 0.5)) or T.Color("muted", "-"))
 			-- already crafted: what's left is handing it in, not whether you can reach it
@@ -1712,6 +1713,7 @@ AuctionIQ.On("TRADE_SKILL_DATA_SOURCE_CHANGED", expansionChanged)
 -- that mix). Held-reagent Concentration crafts per recipe, worked out once and kept until your bags or
 -- Concentration change: { [recipeID] = max }. false when there's none.
 local heldCache, heldConc, heldPending, heldGen = {}, nil, {}, 0
+local bagsAt = -1 -- GetTime() of the last bag change
 local heldRedraw
 
 -- Working out the craft with your own reagents is a full advisor analysis of the recipe, which can
@@ -1732,7 +1734,7 @@ end
 function SUI.HeldMax(recipeID, concNow)
 	local A = AuctionIQ.AdvisorUI
 	local res = A and A.Current and A.Current()
-	if res and res.recipeID == recipeID and res.rows then
+	if res and res.recipeID == recipeID and res.rows and (res.drawnAt or 0) >= bagsAt then
 		for _, x in ipairs(res.rows) do
 			if x.fromBags then return x.max end
 		end
@@ -1767,7 +1769,7 @@ function SUI.HeldMax(recipeID, concNow)
 	end)
 	return nil
 end
-AuctionIQ.On("BAG_UPDATE_DELAYED", function() heldCache, heldPending, heldGen = {}, {}, heldGen + 1 end)
+AuctionIQ.On("BAG_UPDATE_DELAYED", function() heldCache, heldPending, heldGen = {}, {}, heldGen + 1; bagsAt = GetTime and GetTime() or 0 end)
 
 function SUI.DetailsChart() return details and details.chart end
 
