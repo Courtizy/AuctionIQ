@@ -288,14 +288,6 @@ function AuctionIQ.TooltipShort(link, full)
 	if cs and cs.verdict == "sell" then
 		table.insert(lines, { "Selling your reagents beats crafting by", m(math.abs(cs.gain)), "bad", "gold" })
 	end
-	-- how it posts, once TSM's groups are read (login's warm-up reads them a few seconds in)
-	if warm and G and id and G.Path(id) then
-		local ok, p = pcall(G.Prices, id)
-		if ok and p then
-			table.insert(lines, { "Posting, " .. (p.op or "?"), (p.post and p.normal) and (m(p.min or 0) .. " \226\128\147 " .. m(p.max or p.normal))
-				or T.Color("muted", "doesn't post"), nil, "muted" })
-		end
-	end
 	-- Shift: the same lines, then the scan's breakdown of the craft
 	if full then breakdownLines(lines, row, acc) end
 	-- nothing to say but the header: leave the tooltip alone

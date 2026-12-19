@@ -2116,8 +2116,8 @@ check("tooltip: before TSM's groups are read, no posting line and nothing read",
       not any(x.startswith("Posting") for x in tw_) and not AuctionIQ.Groups.TSMReady())
 run("STUB.wt = false; AuctionIQ.Groups.WarmTSM(function() STUB.wt = true end); for i = 1, 50 do if STUB.wt then break end; STUB.RunTimers() end")
 tw_ = [plain(l[1]) for l in AuctionIQ.TooltipShort("item:302").values()]
-check("tsm warm-up: groups read in the background, then the tooltip shows posting",
-      L.globals().STUB.wt and AuctionIQ.Groups.TSMReady() and AuctionIQ.Groups.Path(302) == "TSM/Alch/Flasks" and any(x.startswith("Posting, ") for x in tw_))
+check("tsm warm-up: groups read in the background; the tooltip has no posting line",
+      L.globals().STUB.wt and AuctionIQ.Groups.TSMReady() and AuctionIQ.Groups.Path(302) == "TSM/Alch/Flasks" and not any(x.startswith("Posting") for x in tw_))
 run("AuctionIQ.Ledger.ClearStats()")
 check("ledger: stats readiness is asked without building them", AuctionIQ.Ledger.StatsReady() is False and AuctionIQ.Ledger.StatsReady() is False)
 run("AuctionIQ.Ledger.WarmStats(); for i = 1, 200 do STUB.RunTimers() end")
@@ -2616,7 +2616,7 @@ if prow:
     check("Ready to post pane: recommended apart from allowed by your rules, with the price source",
           "Recommended" in labels and "Allowed by your rules" in labels and "Price from" in labels)
 tl = [plain(l[1]) for l in AuctionIQ.TooltipBreakdown("i:302").values()]
-check("tooltip: shows how AuctionIQ will post it, its min to max", any(x.startswith("Posting, ") for x in tl))
+check("tooltip: no posting line (dropped: the TSM operation's range read as noise)", not any(x.startswith("Posting") for x in tl))
 bef = L.eval("(function() local be, row = AuctionIQ.BreakEvenFor(302); return { be = be, has = row ~= nil } end)()")
 check("tooltip: a crafted item shows its break-even, each, and the auction side can ask for it",
       bef.has and bef.be is not None and "  Break-even, each" in tl)
