@@ -1030,8 +1030,12 @@ pb = L.eval("""(function()
   local panel = SUI.RecipePanel(row, 4)
   SUI.LiveCard = lc
   out.labels = {}
-  for _, x in ipairs(panel.rows) do out.labels[#out.labels + 1] = x[1] end
-  out.nrows = #panel.rows
+  for _, x in ipairs(panel.tiles) do out.labels[#out.labels + 1] = x.head end
+  out.chips = {}
+  for _, x in ipairs(panel.chips) do out.chips[#out.chips + 1] = x.text end
+  out.nbest = 0
+  for _, x in ipairs(panel.tiles) do if x.best then out.nbest = out.nbest + 1 end end
+  out.tipped = panel.tiles[1].tip ~= nil and panel.tiles[2].tip ~= nil
   out.nofigs = panel.figures == nil
   out.queue = panel.actions[1].label
   return out
@@ -1044,8 +1048,11 @@ check("crafting plan panel: craft comes first among the choices; wait appears on
 check("crafting plan panel: Concentration gain per point is over the plain craft when you can make it, else over not crafting",
       pb.v1 == "plain" and pb.v0 == "nothing" and pb.ppOk and pb.p0Ok)
 labels = list(pb.labels.values())
-check("craft card: profit with and without Concentration, a point, sales a day and how many you can make, within 5 rows",
-      labels == ["Profit with Concentration", "Without", "Each Concentration point", "Sells a day", "You can make now"] and pb.nrows <= 5)
+chips = [plain(x) for x in pb.chips.values()]
+check("craft card: two tiles, with and without Concentration, one called out BEST, each hovering its statement",
+      len(labels) == 2 and plain(labels[0]).startswith("With") and labels[1] == "Without" and pb.nbest == 1 and pb.tipped)
+check("craft card: chips for what sells a day and how many you are able to craft",
+      len(chips) == 2 and chips[0].endswith("sell a day") and chips[1].endswith("able to craft"))
 check("craft card: no big figures (the list shows profit and gold a day), and Queue with the amount asked", pb.nofigs
       and plain(pb.queue).startswith("Queue 4"))
 check("scan shows profit with Concentration", any(r.concProfit for r in sr.rows.values()))
@@ -1538,8 +1545,8 @@ run('AuctionIQ.AdvisorUI.Show(10)')
 check("tabs: a recipe click selects it in the Craft window", AuctionIQ.ScanUI.IsShown() and not AuctionIQ.AdvisorUI.IsShown() and AuctionIQ.ScanUI.Selected() == 10)
 lc = L.eval("AuctionIQ.ScanUI.lastPanel")
 check("Craft card: the open recipe's slim card: profit with and without Concentration, a point, sales and how many",
-      lc is not None and plain(lc.kicker) == "CRAFT IT?" and lc.figures is None
-      and [plain(r[1]) for r in lc.rows.values()] == ["Profit with Concentration", "Without", "Each Concentration point", "Sells a day", "You can make now"]
+      lc is not None and lc.kicker is None and lc.figures is None and len(list(lc.tiles.values())) >= 1
+      and [plain(x.text).split("  ")[1] for x in lc.chips.values()] == ["sell a day", "able to craft"]
       and lc.section is None and [plain(x.label).split(" ")[0] for x in lc.actions.values()] == ["Queue", "Details"])
 check("Craft card: Queue starts at the suggestion (a week of sales, capped by what you can make)",
       plain(lc.actions[1].label).startswith("Queue %d" % AuctionIQ.ScanUI.Suggest(AuctionIQ.ScanUI.SelectedRow() or L.eval("{}"))))
@@ -1559,9 +1566,9 @@ run('STUB.Fire("UNIT_SPELLCAST_FAILED", "player", "cast", 10)')
 det_t = L.eval("AuctionIQ.ScanUI.lastDetail").title
 check("Craft card: an item's name is white until its quality is known", list(det_t.color.values()) == [1, 1, 1])
 run("STUB.items[999001] = { quality = 4 }")
-run("AuctionIQ.Window.DrawSidePanel(AuctionIQ.ScanUI.lastDetail, { title = 'Epic Thing', item = 999001 })")
+run("AuctionIQ.ScanUI.DrawCard(AuctionIQ.ScanUI.lastDetail, { title = 'Epic Thing', item = 999001 })")
 check("Craft card: an item's name takes its quality colour", [round(x, 2) for x in det_t.color.values()] == [0.64, 0.21, 0.93])
-run("AuctionIQ.Window.DrawSidePanel(AuctionIQ.ScanUI.lastDetail, { title = 'Pick a row' })")
+run("AuctionIQ.ScanUI.DrawCard(AuctionIQ.ScanUI.lastDetail, { title = 'Pick a row' })")
 tc = L.eval("AuctionIQ.Theme.accent")
 check("Craft card: a title that isn't an item keeps the theme colour", list(det_t.color.values()) == [tc[1], tc[2], tc[3]])
 run("AuctionIQ.UI.Refresh()")
@@ -2378,9 +2385,9 @@ check("scan list at live prices: the columns match the hovers, the saved scan st
       abs(lv.cost - 3 * 20000 * AuctionIQ.AH_CUT) < 1 and abs(lv.profit - lv.hover) < 1 and lv.savedProfit == 20000 and lv.name == "x"
       and lv.profit < 0 and lv.sell and lv.perDay == 0)
 rp = AuctionIQ.ScanUI.RecipePanel(L.eval("{ name = 'x', recipeID = 1, profit = 20000, pct = 0.5, accounts = { sales = 50000, reagents = { { itemID = 201, n = 3, cost = 30000 } } } }"), 3)
-check("scan card: craft it, the plain craft's statement on hover, and Queue n",
-      rp is not None and plain(rp.kicker) == "CRAFT IT?" and plain(rp.title) == "x" and rp.figures is None
-      and rp.rows[2].tip is not None and plain(rp.actions[1].label) == "Queue 3" and rp.section is None)
+check("scan card: the name, one tile for a recipe with no Concentration craft (its statement on hover), and Queue n",
+      rp is not None and rp.kicker is None and plain(rp.title) == "x" and rp.figures is None
+      and len(list(rp.tiles.values())) == 1 and plain(rp.tiles[1].head) == "Profit a craft" and rp.tiles[1].tip is not None and plain(rp.actions[1].label) == "Queue 3" and rp.section is None)
 wn = L.eval("""(function() local S = AuctionIQ.ScanUI; local old = AuctionIQ.CraftOrSell
   local out = {}
   out.stale = S.Warning({ at = time() - 13 * 3600, profit = 1 })
@@ -2389,7 +2396,7 @@ wn = L.eval("""(function() local S = AuctionIQ.ScanUI; local old = AuctionIQ.Cra
   AuctionIQ.CraftOrSell = function() return nil end
   out.buy = S.Warning({ at = time(), profit = 1, accounts = {}, bc = { save = 5000 } })
   out.none = S.Warning({ at = time(), profit = 1, accounts = {}, bc = { save = -5000 } })
-  out.sub = S.RecipePanel({ name = 'w', recipeID = 1, at = time(), profit = 1, accounts = {}, bc = { save = 5000 } }, 1).sub
+  out.sub = S.RecipePanel({ name = 'w', recipeID = 1, at = time(), profit = 1, accounts = {}, bc = { save = 5000 } }, 1).warn
   AuctionIQ.CraftOrSell = old
   out.s1 = S.Suggest({ dailyUnits = 2, made = 1, canMake = 5 })
   out.s2 = S.Suggest({ dailyUnits = 2, made = 1, canMake = 0 })

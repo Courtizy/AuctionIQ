@@ -28,7 +28,7 @@ local TWN = NW - 2 * GUT - 10 -- its table's width inside the card
 local STRIP_Y, STRIP_H = -32, 24
 local LY = STRIP_Y - STRIP_H - GUT -- the list card's top
 local NCARD_H = NR * H + 28
-local PANEL_H = 216 -- the card under the list
+local PANEL_H = 192 -- the card under the list
 local CY = LY - NCARD_H - GUT -- its top
 local FOOT_Y = CY - PANEL_H - GUT
 local NH = -FOOT_Y + 28
@@ -484,6 +484,176 @@ local function stripLink(parent, fn, tip)
 	return b
 end
 
+-- The Craft list's card, under the list: the recipe's name, its two crafts side by side as tiles
+-- (with and without Concentration, the better one outlined and tagged BEST), what sells a day and
+-- how many you can make as two chips, one warning when there is one, and Queue and Details.
+-- Built once; SUI.DrawCard fills it.
+local CARD_PAD = 10
+local function newCard(parent, width, height, onStep)
+	local Wd, T = AuctionIQ.Window, AuctionIQ.Theme
+	local c = CreateFrame("Frame", nil, parent)
+	c:SetSize(width, height)
+	c.width = width
+	c.bg = T.BorderCard(c, 0, 0, width, height)
+	local top = c:CreateTexture(nil, "ARTWORK")
+	top:SetPoint("TOPLEFT", 0, 0); top:SetSize(width, 2)
+	T.AccentTexture(top)
+	local IW = width - 2 * CARD_PAD
+	c.title = Wd.OneLine(Wd.Text(c, CARD_PAD, -10, IW, "LEFT", "GameFontNormal"))
+	T.TitleFont(c.title, 13, "bold")
+	local function hit(x, y, w, h)
+		local b = CreateFrame("Button", nil, c)
+		b:SetPoint("TOPLEFT", x, y); b:SetSize(w, h)
+		b:SetScript("OnEnter", function(self) if self.tip and self.tip[1] then Wd.Tooltip(self, self.tip) end end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		return b
+	end
+	-- the tiles and chips are cards on the card: they sit on their own layer above it
+	local body = CreateFrame("Frame", nil, c)
+	body:SetPoint("TOPLEFT", 0, 0); body:SetSize(width, height)
+	-- two tiles; with one craft the first takes the whole width
+	local TY, TH, GAP = -32, 44, 6
+	c.tiles = {}
+	for k = 1, 2 do
+		local t = { k = k }
+		t.card = T.BorderCard(body, 0, TY, 10, TH)
+		t.edges = {}
+		for e = 1, 4 do
+			local tex = body:CreateTexture(nil, "ARTWORK")
+			tex:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1)
+			tex:Hide()
+			t.edges[e] = tex
+		end
+		t.wash = body:CreateTexture(nil, "BORDER")
+		t.wash:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.08)
+		t.head = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontDisableSmall"))
+		t.value = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontHighlight"))
+		T.TitleFont(t.value, 13, "bold")
+		t.sub = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontDisableSmall"))
+		t.tagBg = body:CreateTexture(nil, "ARTWORK")
+		t.tagBg:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1)
+		t.tag = Wd.Text(body, 0, 0, 30, "CENTER", "GameFontNormalSmall")
+		T.TitleFont(t.tag, 8, "bold")
+		t.tag:SetTextColor(0.02, 0.07, 0.1)
+		t.tag:SetText("BEST")
+		t.hit = hit(0, TY, 10, TH)
+		c.tiles[k] = t
+	end
+	c.TY, c.TH, c.GAP, c.IW = TY, TH, GAP, IW
+	-- two chips under the tiles: the number, then what it is
+	local CY0 = TY - TH - GAP
+	local cw = math.floor((IW - 4) / 2)
+	c.chips = {}
+	for k = 1, 2 do
+		local x = CARD_PAD + (k - 1) * (cw + 4)
+		local ch = { card = T.BorderCard(body, x, CY0, k == 1 and cw or IW - cw - 4, 20) }
+		ch.text = Wd.OneLine(Wd.Text(body, x + 7, CY0 - 4, (k == 1 and cw or IW - cw - 4) - 10, "LEFT", "GameFontHighlightSmall"))
+		ch.hit = hit(x, CY0, k == 1 and cw or IW - cw - 4, 20)
+		c.chips[k] = ch
+	end
+	-- the warning, on a dark gold strip
+	local WY = CY0 - 20 - GAP
+	c.warnBg = body:CreateTexture(nil, "BORDER")
+	c.warnBg:SetPoint("TOPLEFT", CARD_PAD, WY); c.warnBg:SetSize(IW, 18)
+	c.warnBg:SetColorTexture(0.16, 0.13, 0.06, 1)
+	c.warn = Wd.OneLine(Wd.Text(body, CARD_PAD + 7, WY - 3, IW - 14, "LEFT", "GameFontNormalSmall"))
+	c.note = Wd.Text(c, CARD_PAD, -32, IW, "LEFT", "GameFontDisableSmall")
+	-- Queue (with - and + beside it), and Details under it
+	local function button(label, w, h, primary)
+		local b = T.Button(c, label, w, h)
+		if primary then T.Primary(b) end
+		b:SetScript("OnClick", function(self) if self.run and not self.blocked then self.run(self) end end)
+		local enter = b.GetScript and b:GetScript("OnEnter")
+		b:SetScript("OnEnter", function(self)
+			if type(enter) == "function" then enter(self) end
+			if self.tipText or self.blocked then Wd.Tooltip(self, { { self.label or "" }, { T.Color("muted", self.blocked or self.tipText) } }) end
+		end)
+		return b
+	end
+	c.details = button("Details", IW, 22)
+	c.details:SetPoint("BOTTOMLEFT", CARD_PAD, 8)
+	c.queue = button("", IW - 56, 26, true)
+	c.queue:SetPoint("BOTTOMLEFT", CARD_PAD, 34)
+	c.steps = {}
+	for k, d in ipairs({ -1, 1 }) do
+		local b = T.Button(c, d < 0 and "-" or "+", 24, 26)
+		b:SetPoint("BOTTOMLEFT", CARD_PAD + IW - (k == 1 and 52 or 24), 34)
+		b:SetScript("OnClick", function() onStep(IsShiftKeyDown and IsShiftKeyDown() and d * 10 or d) end)
+		local enter = b.GetScript and b:GetScript("OnEnter")
+		b:SetScript("OnEnter", function(self)
+			if type(enter) == "function" then enter(self) end
+			Wd.Tooltip(self, { { d < 0 and "One fewer" or "One more" }, { T.Color("muted", "How many to queue. Shift-click for 10 at a time.") } })
+		end)
+		c.steps[k] = b
+	end
+	c:Hide()
+	return c
+end
+
+local function setAction(b, a)
+	b:SetShown(a ~= nil)
+	if not a then return end
+	b.label, b.run, b.tipText, b.blocked = a.label, a.run, a.tip, a.off
+	b:SetText(a.label or "")
+	if b.SetAlpha then b:SetAlpha(a.off and 0.5 or 1) end
+end
+
+--- Fill the card from d (SUI.RecipePanel's): title, item, tiles = { { head, value, sub, best, tip } },
+--- chips = { { text, tip } }, warn, actions = { queue, details }; or, with no tiles, a note. Returns d.
+function SUI.DrawCard(c, d)
+	local Wd, T = AuctionIQ.Window, AuctionIQ.Theme
+	local tc = d.item and Wd.ItemColor(d.item) or (d.item == nil and T.accent) or Wd.WHITE
+	c.title:SetTextColor(tc[1], tc[2], tc[3])
+	c.title:SetText((d.item and Wd.ItemIcon(d.item, 16) or "") .. (d.title or ""))
+	local tiles = d.tiles or {}
+	local n = #tiles
+	local IW, TY, TH, GAP = c.IW, c.TY, c.TH, c.GAP
+	local tw = n == 2 and math.floor((IW - GAP) / 2) or IW
+	local p = T.Px(c)
+	for k, t in ipairs(c.tiles) do
+		local x = tiles[k]
+		local on = x ~= nil
+		local tx = CARD_PAD + (k - 1) * (tw + GAP)
+		local w = (k == 2) and (IW - tw - GAP) or tw
+		t.card:Visible(on)
+		if on then t.card:Place(tx, TY, w, TH) end
+		local best = on and x.best == true and n > 1
+		for e, g in ipairs({ { 0, 0, w, p }, { 0, -(TH - p), w, p }, { 0, 0, p, TH }, { w - p, 0, p, TH } }) do
+			local edge = t.edges[e]
+			edge:ClearAllPoints(); edge:SetPoint("TOPLEFT", tx + g[1], TY + g[2]); edge:SetSize(g[3], g[4])
+			edge:SetShown(best)
+		end
+		t.wash:ClearAllPoints(); t.wash:SetPoint("TOPLEFT", tx, TY); t.wash:SetSize(w, TH); t.wash:SetShown(best)
+		for i, fs in ipairs({ t.head, t.value, t.sub }) do
+			fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", tx + 8, TY - ({ 5, 17, 31 })[i]); fs:SetWidth(w - 16)
+		end
+		t.head:SetText(on and x.head or ""); t.value:SetText(on and x.value or ""); t.sub:SetText(on and x.sub or "")
+		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", tx + w - 34, TY - 5); t.tagBg:SetSize(28, 10)
+		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", tx + w - 35, TY - 5); t.tag:SetWidth(30)
+		t.tagBg:SetShown(best); t.tag:SetShown(best)
+		t.hit:ClearAllPoints(); t.hit:SetPoint("TOPLEFT", tx, TY); t.hit:SetSize(w, TH)
+		t.hit.tip = on and x.tip or false
+		t.hit:SetShown(on and x.tip ~= nil)
+	end
+	local chips = d.chips or {}
+	for k, ch in ipairs(c.chips) do
+		local x = chips[k]
+		ch.card:Visible(x ~= nil)
+		ch.text:SetText(x and x.text or "")
+		ch.hit.tip = x and x.tip or false
+		ch.hit:SetShown(x ~= nil and x.tip ~= nil)
+	end
+	c.warn:SetText(d.warn and T.Color("gold", "! " .. d.warn) or "")
+	c.warnBg:SetShown(d.warn ~= nil)
+	c.note:SetText(n == 0 and (d.note or "") or "")
+	local acts = d.actions or {}
+	setAction(c.queue, acts[1])
+	setAction(c.details, acts[2])
+	for _, b in ipairs(c.steps) do b:SetShown(acts[1] ~= nil) end
+	c:Show()
+	return d
+end
+
 local function build()
 	local Wd, T = AuctionIQ.Window, AuctionIQ.Theme
 	frame = Wd.New("AuctionIQScan", "Crafting", NW, NH)
@@ -602,8 +772,7 @@ local function build()
 		onAction = function(self) self.run(self) end })
 	detail:SetPoint("TOPLEFT", W - SIDE - GUT, -48)
 	-- the Craft list: the selected recipe on a card under the list, Queue with a quantity stepper
-	cardN = Wd.SidePanel(frame, NW - 2 * GUT, PANEL_H, { rows = 5, srows = 0, buttons = 2,
-		onAction = function(self) self.run(self) end, stepper = function(d) SUI.SetQty(SUI.Qty() + d) end })
+	cardN = newCard(frame, NW - 2 * GUT, PANEL_H, function(d) SUI.SetQty(SUI.Qty() + d) end)
 	cardN:SetPoint("TOPLEFT", GUT, CY)
 	SUI.BuildDetails()
 	frame:EnableMouseWheel(true)
@@ -1248,32 +1417,40 @@ function SUI.Warning(r)
 	return nil
 end
 
---- The selected recipe's card: profit with and without
---- Concentration, what a point adds, what sells a day and how many you can make, one warning when
---- something should change the call, and Queue with the suggested amount (or the stepper's).
+--- The selected recipe's card: its name, the two crafts as tiles (the better one tagged BEST), what
+--- sells a day and how many you are able to craft as chips, one warning when something should change
+--- the call, and Queue with the suggested amount (or the stepper's).
 function SUI.RecipePanel(r, n)
 	if not r or r.header then return nil end
-	local T, M = AuctionIQ.Theme, AuctionIQ.FormatMoney
-	local dash = T.Color("muted", "-")
+	local T, M, S = AuctionIQ.Theme, AuctionIQ.FormatMoney, AuctionIQ.ShortMoney
 	n = n or qty or SUI.Suggest(r)
 	local conc = usesConc(r)
 	local can = r.bestCan
 	if can == nil then can = conc and r.canMakeConc or r.canMake end
 	local units = r.dailyUnits or r.soldPerDay
-	-- each craft's statement once: the rows hover them, and Profit hovers the best pick's
+	-- each craft's statement once: its tile hovers it
 	local concBook = r.concAccounts and AuctionIQ.CraftBook(r.concAccounts, "With Concentration") or nil
 	local plainBook = r.accounts and AuctionIQ.CraftBook(r.accounts, "Without Concentration") or nil
-	local rows = {
-		{ "Profit with Concentration", r.concProfit and money(r.concProfit) or dash, tip = concBook },
-		{ "Without", r.profit and money(r.profit) or dash, tip = plainBook },
-		{ "Each Concentration point", r.gainPerPoint and M(r.gainPerPoint) or dash,
-			tip = { { "Each Concentration point" }, { T.Color("muted", "What a point adds over the plain craft, after Ingenuity's refunds.") } } },
-		{ "Sells a day", units and AuctionIQ.Demand.Rate(units) or dash,
+	local ci = AuctionIQ.Window.ConcIcon(12)
+	local tiles = {}
+	if r.concProfit then
+		local pts = r.avgConcentration or r.concentration
+		local diff = r.profit and (r.concProfit - r.profit)
+		local sub = diff and (diff > 0 and ("+" .. S(diff) .. " more") or (S(-diff) .. " less")) or "Concentration only"
+		if r.gainPerPoint and diff and diff > 0 then sub = sub .. " · " .. S(r.gainPerPoint) .. " a point" end
+		tiles[#tiles + 1] = { head = "With " .. ci .. (pts and string.format(" %d pts", pts) or ""), value = money(r.concProfit),
+			sub = sub, best = conc, tip = concBook }
+	end
+	if r.profit then
+		tiles[#tiles + 1] = { head = r.concProfit and "Without" or "Profit a craft", value = money(r.profit),
+			sub = r.concProfit and "no Concentration" or "no Concentration craft for this one", best = not conc, tip = plainBook }
+	end
+	local function num(v, muted) return T.Color((muted or not v) and "muted" or "fg", v or "-") end
+	local chips = {
+		{ text = num(units and AuctionIQ.Demand.Rate(units)) .. T.Color("muted", "  sell a day"),
 			tip = r.item and AuctionIQ.Demand and { { "Sells a day" }, { T.Color("muted", AuctionIQ.Demand.Text(AuctionIQ.Demand.Estimate(r.item))) } } or nil },
-		{ "You can make now", can and tostring(can) or dash, tip = SUI.NeedLines(r, conc) },
+		{ text = num(can and tostring(can), can == 0) .. T.Color("muted", "  able to craft"), tip = SUI.NeedLines(r, conc) },
 	}
-	local warn = SUI.Warning(r)
-	local sub = warn and T.Color("gold", warn) or T.Color("muted", conc and "Best with Concentration." or "Best without Concentration.")
 	local function act(withConc)
 		local ok, why = SUI.ScanEntry(r, withConc)
 		local label = string.format("Queue %d", n)
@@ -1294,9 +1471,8 @@ function SUI.RecipePanel(r, n)
 			off = not ok and (why:sub(1, 1):upper() .. why:sub(2) .. ".") or nil,
 			run = function() return SUI.QueueSelected(withConc, n, r) end }
 	end
-	-- no big figures: the list beside it already shows the profit
-	return { kicker = "CRAFT IT?", title = r.name or "?", item = (conc and r.concItem) or r.item or false, sub = sub,
-		rows = rows, act = act,
+	return { title = r.name or "?", item = (conc and r.concItem) or r.item or false,
+		tiles = tiles, chips = chips, warn = SUI.Warning(r), act = act,
 		actions = { act(conc), { label = "Details", tip = "Break-even, a price check, whether it will sell and what drives the cost.",
 			run = function() return SUI.SetDetails(true) end } } }
 end
@@ -1401,11 +1577,11 @@ local function renderDetail()
 	if not d then
 		local ask = mode == "orders" and "TAKE THIS ORDER?" or mode == "first" and "WORTH THE KNOWLEDGE?"
 			or "CRAFT IT?"
-		d = { kicker = ask, title = T.Color("muted", mode == "recipes" and "Pick a recipe" or "Pick a row"),
+		d = { kicker = ask, title = T.Color("muted", mode == "recipes" and "Pick a recipe" or "Pick a row"), item = false,
 			note = T.Color("muted", "Click a row to see the numbers that answer it.") }
 	end
 	local panel = mode == "recipes" and cardN or detail
-	AuctionIQ.Measure("craft redraw: side card, draw", AuctionIQ.Window.DrawSidePanel, panel, d)
+	AuctionIQ.Measure("craft redraw: side card, draw", mode == "recipes" and SUI.DrawCard or AuctionIQ.Window.DrawSidePanel, panel, d)
 	SUI.lastPanel = d
 	SUI.lastDetail = panel
 end
