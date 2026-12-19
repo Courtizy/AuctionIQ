@@ -1249,7 +1249,7 @@ AuctionIQ.On("BAG_UPDATE_DELAYED", function()
 	if AuctionIQ.Prices.CostBasis and AuctionIQ.Prices.CostBasis() == "held" then AUI.InvalidateKnown() end
 end)
 local hadShatter
-AuctionIQ.On("UNIT_AURA", function(_, unit)
+AuctionIQ.OnPlayer("UNIT_AURA", function(_, unit)
 	if unit ~= "player" or not (AuctionIQ.Queue and AuctionIQ.Queue.HasShatterBuff) then return end
 	local has = AuctionIQ.Queue.HasShatterBuff()
 	if has ~= hadShatter then hadShatter = has; AUI.InvalidateKnown() end

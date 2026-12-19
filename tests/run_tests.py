@@ -1156,6 +1156,60 @@ check("perf mark: a workload's timings and frame times are saved under its name,
       pm.top == "craft window redraw" and pm.max == 12 and pm.n == 2 and pm.frames == 3 and pm.b1 == 1 and pm.b3 == 1 and pm.b5 == 1
       and pm.fmax == 120 and pm.after and 'saved "craft clicks"' in pm.said and "1 over 50 ms" in pm.said and "/aiq perf mark <workload>" in pm.usage)
 
+# unit events: AuctionIQ hears its UNIT_ events for the player only, so a raid's or a city's
+# nameplates never reach Lua
+ue = L.eval("""(function()
+  local got = {}
+  AuctionIQ.OnPlayer("UNIT_TEST_EVENT", function(_, unit, x) table.insert(got, unit .. ":" .. tostring(x)) end)
+  STUB.Fire("UNIT_TEST_EVENT", "nameplate3", 1)
+  STUB.Fire("UNIT_TEST_EVENT", "raid12", 2)
+  STUB.Fire("UNIT_TEST_EVENT", "player", 3)
+  local onAll = 0
+  for _, list in pairs(AuctionIQ.handlers) do onAll = onAll + #list end
+  return { n = #got, first = got[1], auraOnShared = AuctionIQ.handlers.UNIT_AURA == nil,
+    castOnShared = AuctionIQ.handlers.UNIT_SPELLCAST_SUCCEEDED == nil, aura = #(AuctionIQ.unitHandlers.UNIT_AURA or {}) }
+end)()""")
+check("unit events: only the player's reach AuctionIQ's handlers", ue.n == 1 and ue.first == "player:3")
+check("unit events: auras and casts are heard for the player only, not on the shared frame",
+      ue.auraOnShared and ue.castOnShared and ue.aura >= 2)
+
+# the game's add-on profiler in /aiq perf
+pf = L.eval("""(function()
+  local vals = { [0] = 0.08, [1] = 0.21, [4] = 212.5, [5] = 40, [6] = 12, [7] = 5, [8] = 2, [9] = 1 }
+  C_AddOnProfiler = { IsEnabled = function() return true end,
+    GetAddOnMetric = function(name, m) return name == "AuctionIQ" and vals[m] or 0 end,
+    GetOverallMetric = function(m) return m == 1 and 0.84 or 0 end }
+  local lines = AuctionIQ.PerfLines()
+  local m = AuctionIQ.ProfilerMetrics()
+  AuctionIQ.PerfReset()
+  local e = AuctionIQ.PerfMark("profiler check")
+  C_AddOnProfiler = nil
+  local none = AuctionIQ.ProfilerLines()[1]
+  local found
+  for _, l in ipairs(lines) do if l:find("Game profiler", 1, true) then found = l end end
+  local counts
+  for _, l in ipairs(lines) do if l:find("over 5 ms", 1, true) then counts = l end end
+  return { line = found, counts = counts, peak = m.addon.PeakTime, over5 = m.addon.CountTimeOver5Ms, saved = e.profiler and e.profiler.addon.CountTimeOver5Ms, none = none }
+end)()""")
+check("perf: /aiq perf shows the game profiler's recent average, its share of all add-ons and the peak",
+      pf.line is not None and "0.210 ms a frame lately, 25% of all add-ons" in pf.line and "peak 212.5 ms" in pf.line)
+check("perf: and how many frames went over 1, 5, 10, 50 and 100 ms", pf.counts is not None and "over 5 ms 12" in pf.counts and "over 100 ms 1" in pf.counts)
+check("perf: a perf mark keeps the profiler's readings with the workload", pf.saved == 12 and pf.peak == 212.5 and pf.over5 == 12)
+check("perf: a client without the profiler says so", pf.none == "Game profiler: not available on this client")
+pi = L.eval("""(function()
+  STUB.printed = {}; local oldP = AuctionIQ.Print; AuctionIQ.Print = function(t) table.insert(STUB.printed, t) end
+  local kb = 1000
+  local oldU, oldG = UpdateAddOnMemoryUsage, GetAddOnMemoryUsage
+  UpdateAddOnMemoryUsage = function() end
+  GetAddOnMemoryUsage = function() kb = kb + 30; return kb end
+  SlashCmdList.AUCTIONIQ("perf idle")
+  STUB.RunTimers()
+  AuctionIQ.Print = oldP
+  UpdateAddOnMemoryUsage, GetAddOnMemoryUsage = oldU, oldG
+  return { a = STUB.printed[1], b = STUB.printed[2] }
+end)()""")
+check("perf idle: memory now, and a minute later as KB a minute", pi.a is not None and "Stand still" in pi.a and pi.b is not None and "KB a minute" in pi.b)
+
 # Craft results log
 AuctionIQ.AdvisorUI.Show(10)
 run('C_TradeSkillUI.CraftRecipe(10, 1, {}, nil, nil, false)')
@@ -3473,6 +3527,31 @@ run("STUB.Fire('BAG_UPDATE_DELAYED'); AuctionIQ.Orders.List(); STUB.after = STUB
 S = L.globals().STUB
 check("orders: a redraw reuses each order's row; a bag change works them out again",
       S.first > 0 and S.again == S.first and S.after == 2 * S.first)
+# a bag change mid-claim: orders already shown keep their last numbers and are worked out a few
+# milliseconds a frame, then drawn once more; one at least is worked out at once
+bud = L.eval("""(function()
+  local O = AuctionIQ.Orders
+  local keep = O.LIST_MS
+  local n0 = STUB.analyses
+  O.LIST_MS = -1
+  local keepClock = debugprofilestop
+  debugprofilestop = function() return os.clock() * 1000 end
+  local drawn = 0
+  O.OnList("test", function() drawn = drawn + 1 end)
+  O.Invalidate()
+  local list = O.List()
+  local now, behind = STUB.analyses - n0, O.ListBehind()
+  STUB.RunTimers(); STUB.RunTimers(); STUB.RunTimers()
+  local later = STUB.analyses - n0
+  O.LIST_MS = keep
+  debugprofilestop = keepClock
+  O.OnList("test", nil)
+  return { n = #list, now = now, behind = behind, later = later, caught = not O.ListBehind(), drawn = drawn }
+end)()""")
+check("orders: after a bag change one order is worked out at once and the rest keep their last numbers",
+      bud.now == 1 and bud.behind == (bud.n > 1) and bud.n == S.first)
+check("orders: the rest are worked out on the next frames and the list is drawn once more",
+      bud.later == bud.n and bud.caught and bud.drawn == (1 if bud.n > 1 else 0))
 run("AuctionIQ.Orders.Analyze = STUB.oldAnalyze; AuctionIQ.Orders.MAX_AGE = -1")
 run("AuctionIQ.ScanUI.SortBy('from')")
 srt = list(AuctionIQ.ScanUI.Refresh().values())

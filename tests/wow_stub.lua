@@ -65,6 +65,14 @@ local function newFrame(parent, kind, template)
 	table.insert(STUB.frames, f)
 	-- as in WoW, registering an event a frame already has does nothing (it fires once per frame)
 	function f:RegisterEvent(e) events[e] = events[e] or {}; for _, x in ipairs(events[e]) do if x == self then return end end; table.insert(events[e], self) end
+	-- as in WoW: a unit event registered for some units reaches the frame only for those units
+	function f:RegisterUnitEvent(e, ...)
+		self:RegisterEvent(e)
+		rawset(self, "unitFilter", rawget(self, "unitFilter") or {})
+		local units = {}
+		for i = 1, select("#", ...) do units[select(i, ...)] = true end
+		self.unitFilter[e] = units
+	end
 	function f:SetScript(k, fn) self.scripts[k] = fn end
 	-- scale chain, as in WoW: a frame's effective scale is its own times its parent's; UIParent's is
 	-- the UI scale (STUB.uiScale)
@@ -159,7 +167,11 @@ BackdropTemplateMixin = {}
 function debugprofilestop() return os.clock() * 1000 end
 
 function STUB.Fire(event, ...)
-	for _, f in ipairs(events[event] or {}) do f.scripts.OnEvent(f, event, ...) end
+	local unit = ...
+	for _, f in ipairs(events[event] or {}) do
+		local filter = rawget(f, "unitFilter") and f.unitFilter[event]
+		if not filter or filter[unit] then f.scripts.OnEvent(f, event, ...) end
+	end
 end
 
 -- TSM: prices keyed by item string; "crafting" costs separately. aiqvalue is not a custom source here,

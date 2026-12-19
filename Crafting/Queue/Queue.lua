@@ -1214,11 +1214,11 @@ local function firstTime(guid)
 	if #seenOrder > 50 then seenCast[table.remove(seenOrder, 1)] = nil end
 	return true
 end
-AuctionIQ.On("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
+AuctionIQ.OnPlayer("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
 	if unit ~= "player" then return end
 	for _, f in ipairs(inflight) do if f.recipeID == spellID and not f.closed and not f.started then f.started = true; return end end
 end)
-AuctionIQ.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, guid, spellID)
+AuctionIQ.OnPlayer("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, guid, spellID)
 	if unit ~= "player" then return end
 	local i, f = oldestFor(spellID)
 	if not f or not firstTime(guid) then return end
@@ -1252,7 +1252,7 @@ end)
 -- FAILED is a request the game refused to start (the newest that never started); INTERRUPTED
 -- stops the one casting (the oldest). Either way the rest of that request's batch won't come.
 for ev, pick in pairs({ UNIT_SPELLCAST_FAILED = refusedFor, UNIT_SPELLCAST_INTERRUPTED = oldestFor }) do
-	AuctionIQ.On(ev, function(_, unit, _, spellID)
+	AuctionIQ.OnPlayer(ev, function(_, unit, _, spellID)
 		if unit ~= "player" then return end
 		local _, f = pick(spellID)
 		if not f then return end

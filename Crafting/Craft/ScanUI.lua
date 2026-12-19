@@ -903,6 +903,8 @@ local function redraw()
 	end)
 end
 
+-- orders kept with their last numbers have been worked out again: draw them
+AuctionIQ.Orders.OnList("scan", redraw)
 
 local function claimedOrder()
 	local co = C_CraftingOrders
@@ -1048,7 +1050,7 @@ AuctionIQ.On("CRAFTINGORDERS_RELEASE_ORDER_RESPONSE", function() redraw(); SUI.U
 AuctionIQ.On("CRAFTINGORDERS_CLAIMED_ORDER_REMOVED", function() redraw(); SUI.UpdateNext() end)
 -- and to Craft once Shatter's buff lands
 local hadShatter
-AuctionIQ.On("UNIT_AURA", function(_, unit)
+AuctionIQ.OnPlayer("UNIT_AURA", function(_, unit)
 	if unit ~= "player" then return end
 	local has = AuctionIQ.Queue.HasShatterBuff()
 	if has ~= hadShatter then hadShatter = has; redraw() end
@@ -1058,7 +1060,7 @@ AuctionIQ.On("CRAFTINGORDERS_FULFILL_ORDER_RESPONSE", function()
 	-- the list changes once the game takes it: fetch again for the next order
 	if C_Timer then C_Timer.After(1, SUI.FetchOrders) end
 end)
-AuctionIQ.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit)
+AuctionIQ.OnPlayer("UNIT_SPELLCAST_SUCCEEDED", function(_, unit)
 	if unit == "player" and C_Timer then C_Timer.After(0.8, redraw) end
 end)
 

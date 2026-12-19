@@ -9,19 +9,52 @@ end
 
 --- The scanned craft that makes this item, on any of your characters: the newest scan wins.
 --- Returns the scan row, its accounts (with or without Concentration) and when it was scanned.
-function AuctionIQ.CraftAccounts(id)
-	if not id then return nil end
-	local found, foundAcc, at
+-- Every tooltip and every group's cost asks this, so the answer comes from an item index built
+-- once from all scans. The index is rebuilt when any scan is replaced, added or dropped: its stamp
+-- reads each profession's scan table (a few dozen at most), never the rows.
+local craftIndex, stampN, stampSum = nil, nil, nil
+local function scanStamp()
+	local n, sum = 0, 0
 	for _, char in pairs(AuctionIQ.db.characters or {}) do
 		for _, p in pairs(char.professions or {}) do
 			local scan = p.scan
-			for _, r in ipairs(scan and scan.rows or {}) do
-				local acc = (r.concItem == id and r.concAccounts) or (r.item == id and r.accounts)
-				if acc and (not at or scan.at > at) then found, foundAcc, at = r, acc, scan.at end
+			if scan then n = n + 1; sum = sum + (scan.at or 0) + #(scan.rows or {}) * 1e-3 end
+		end
+	end
+	return n, sum
+end
+local function buildIndex()
+	local idx = {}
+	for _, char in pairs(AuctionIQ.db.characters or {}) do
+		for _, p in pairs(char.professions or {}) do
+			local scan = p.scan
+			local rows = scan and scan.rows
+			if rows then
+				local at = scan.at or 0
+				for i = 1, #rows do
+					local r = rows[i]
+					-- the same order as a full search: Concentration first, newest scan wins
+					for k = 1, 2 do
+						local id, acc
+						if k == 1 then id, acc = r.concItem, r.concAccounts else id, acc = r.item, r.accounts end
+						if id and acc then
+							local cur = idx[id]
+							if not cur or at > cur[3] then idx[id] = { r, acc, at } end
+						end
+					end
+				end
 			end
 		end
 	end
-	return found, foundAcc, at
+	return idx
+end
+function AuctionIQ.CraftAccounts(id)
+	if not id then return nil end
+	local n, sum = scanStamp()
+	if not craftIndex or n ~= stampN or sum ~= stampSum then craftIndex, stampN, stampSum = buildIndex(), n, sum end
+	local e = craftIndex[id]
+	if not e then return nil end
+	return e[1], e[2], e[3]
 end
 
 --- Break-even for an item you craft, from the newest scan: the sale price per item, before the cut,
@@ -366,19 +399,36 @@ function AuctionIQ.TooltipShort(link)
 	return lines
 end
 
+-- The game asks for an item's tooltip again and again while it's shown (each refresh of a bag slot,
+-- the comparison tooltips, Shift), so the last item's lines are kept for a moment and drawn again
+-- as they are. A different item, Shift, or a second later works them out afresh.
+local TIP_TTL = 1
+local tipLink, tipFull, tipAt, tipLines
+local GetTime = GetTime
 local function onItemTooltip(tooltip)
 	if not AuctionIQ.db or not AuctionIQ.db.settings.tooltip or not AuctionIQ.Prices.Available() then return end
 	if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
 	local _, link = tooltip:GetItem()
 	if not link then return end
-	local full = IsShiftKeyDown and IsShiftKeyDown()
-	local lines = full and AuctionIQ.TooltipLines(link) or AuctionIQ.TooltipShort(link)
-	for _, l in ipairs(lines) do
-		local r = AuctionIQ.Theme[l[3] or "fg"]
-		local a = AuctionIQ.Theme[l[4] or (l[1]:sub(1, 2) == "  " and "fg" or "accent")]
+	local full = (IsShiftKeyDown and IsShiftKeyDown()) and true or false
+	local now = GetTime and GetTime() or 0
+	local lines
+	if tipLines and link == tipLink and full == tipFull and now - tipAt < TIP_TTL then
+		lines = tipLines
+	else
+		lines = full and AuctionIQ.TooltipLines(link) or AuctionIQ.TooltipShort(link)
+		tipLink, tipFull, tipAt, tipLines = link, full, now, lines
+	end
+	local T = AuctionIQ.Theme
+	for i = 1, #lines do
+		local l = lines[i]
+		local r = T[l[3] or "fg"]
+		local a = T[l[4] or (l[1]:sub(1, 2) == "  " and "fg" or "accent")]
 		tooltip:AddDoubleLine(l[1], l[2], a[1], a[2], a[3], r[1], r[2], r[3])
 	end
 end
+--- Forget the kept tooltip lines (a setting changed, or a test wants a fresh answer).
+function AuctionIQ.TooltipForget() tipLines = nil end
 
 if TooltipDataProcessor and Enum and Enum.TooltipDataType then
 	-- A price lookup must never break someone's tooltip, so errors are swallowed here.
@@ -391,7 +441,8 @@ end
 AuctionIQ.On("MODIFIER_STATE_CHANGED", function(_, key)
 	if key ~= "LSHIFT" and key ~= "RSHIFT" then return end
 	if not (AuctionIQ.db and AuctionIQ.db.settings.tooltip) then return end
-	for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
+	for i = 1, 2 do
+		local tip = i == 1 and GameTooltip or ItemRefTooltip
 		if tip and tip.IsShown and tip:IsShown() and tip.GetItem and select(2, tip:GetItem()) and tip.RefreshData then
 			pcall(tip.RefreshData, tip)
 		end
