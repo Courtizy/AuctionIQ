@@ -327,72 +327,50 @@ function AuctionIQ.TooltipLines(link)
 	return lines
 end
 
---- The tooltip's short form, the default: what one is worth to you, what it sells for, your own
---- sales and your last scan, how it posts, and for a craft its profit, break-even and whether
---- crafting beats selling the reagents. The full breakdown (TooltipLines) is on Shift.
+--- The tooltip's short form, the default: four lines on TSM's numbers. What one sells for after the
+--- AH cut, TSM's cost to make it (its cheapest reagent mix, with Resourcefulness and Multicraft),
+--- the profit between them (the Concentration mark when the newest scan's best craft of it uses
+--- Concentration), and how it posts. One warning only when selling the reagents you hold beats
+--- crafting. The full breakdown (TooltipLines) is on Shift.
 function AuctionIQ.TooltipShort(link)
 	local T, m = AuctionIQ.Theme, AuctionIQ.FormatMoney
 	local id = itemID(link)
 	if AuctionIQ.Unsellable(id) then
 		return { { "AuctionIQ", T.Color("muted", "bound: can't go on the AH"), nil, "accent" } }
 	end
-	local lines = { { "AuctionIQ", T.Color("muted", "Shift: full breakdown"), nil, "accent" } }
-	local L = AuctionIQ.Ledger
-	local warm = (not (L and L.Available()) or L.StatsReady()) and (not AuctionIQ.Groups or AuctionIQ.Groups.TSMReady())
-	local value = AuctionIQ.Prices.Get("aiqvalue", link)
-	local v = (warm and id) and AuctionIQ.Prices.Values(id) or {}
-	if v.ev then table.insert(lines, { "  Worth to you, after cut and wait", m(v.ev), "ok" }) end
-	if value then table.insert(lines, { "  Sells for", m(value) })
+	local lines = { { "AuctionIQ", T.Color("muted", "Shift: breakdown"), nil, "accent" } }
+	local P = AuctionIQ.Prices
+	local value = P.Get("aiqvalue", link)
+	local ev = value and (id and AuctionIQ.Expect and AuctionIQ.Expect.Value(id, value) or value * AuctionIQ.AH_CUT)
+	if ev then table.insert(lines, { "Sells for, after cut", m(ev) })
 	else
-		local now = AuctionIQ.Prices.Get("aiqbuy", link)
-		if now then table.insert(lines, { "  Buy price", m(now) }) end
+		local now = P.Get("aiqbuy", link)
+		if now then table.insert(lines, { "Buy price", m(now) }) end
 	end
-	if v.realized then
-		local ago = v.lastSale and math.floor((time() - v.lastSale) / 86400) or 0
-		table.insert(lines, { string.format("  Your sales, %d sold, last %s", v.n, ago == 0 and "today" or (ago .. "d ago")), m(v.realized), "muted" })
-	end
-	local mk = id and AuctionIQ.Prices.Market(id)
-	if mk and mk.market then
-		local trend = mk.change7 and (mk.days or 0) > 1 and string.format(", %+.0f%% in 7 days", mk.change7 * 100) or ""
-		table.insert(lines, { "  Your scan" .. trend, m(mk.market), "muted" })
-	end
-	if not warm then
-		table.insert(lines, { "  Sell chance and posting", T.Color("muted", "once TSM's records are read"), "muted", "muted" })
-		if L and L.Available() and L.WarmStats then L.WarmStats() end
-		if AuctionIQ.Groups and not AuctionIQ.Groups.TSMReady() then AuctionIQ.Groups.WarmTSM() end
-	end
-	-- how it posts
-	local path = warm and id and AuctionIQ.Groups and AuctionIQ.Groups.Path(id)
-	if path then
-		local ok, p = pcall(AuctionIQ.Groups.Prices, id)
-		if ok and p then
-			if p.post and p.normal then
-				table.insert(lines, { "Posting, " .. (p.op or "?"), "min " .. m(p.min or 0) .. ", max " .. m(p.max or p.normal), nil, "accent" })
-			else
-				table.insert(lines, { "Posting, " .. (p.op or "?"), T.Color("muted", "doesn't post"), nil, "accent" })
+	local cost = P.Get("crafting", link)
+	if cost then
+		table.insert(lines, { "TSM crafting cost", m(cost) })
+		if ev then
+			local row, acc = AuctionIQ.CraftAccounts(id)
+			local conc = row and acc and acc == row.concAccounts
+			local profit = ev - cost
+			table.insert(lines, { "Profit", m(profit) .. (conc and (" " .. AuctionIQ.Window.ConcIcon(12)) or ""), profit >= 0 and "ok" or "bad" })
+			-- the one warning: selling what you hold beats crafting it
+			local cs = acc and AuctionIQ.CraftOrSell(acc)
+			if cs and cs.verdict == "sell" then
+				table.insert(lines, { "Selling your reagents beats crafting by", m(math.abs(cs.gain)), "bad", "gold" })
 			end
 		end
 	end
-	-- a craft: its profit, break-even, and craft or sell
-	local row, acc = AuctionIQ.CraftAccounts(id)
-	if row and acc and acc.profit then
-		local isConc = acc == row.concAccounts
-		table.insert(lines, { isConc and "Craft profit, with Concentration" or "Craft profit", m(acc.profit), acc.profit >= 0 and "ok" or "bad", "accent" })
-		if acc.avgConcentration and acc.avgConcentration > 0 then
-			table.insert(lines, { "  A Concentration point", m(acc.profit / acc.avgConcentration), "muted" })
+	-- how it posts, once TSM's groups are read (login's warm-up reads them a few seconds in)
+	local G = AuctionIQ.Groups
+	if G and not G.TSMReady() then G.WarmTSM()
+	elseif G and id and G.Path(id) then
+		local ok, p = pcall(G.Prices, id)
+		if ok and p then
+			table.insert(lines, { "Posting, " .. (p.op or "?"), (p.post and p.normal) and (m(p.min or 0) .. " - " .. m(p.max or p.normal))
+				or T.Color("muted", "doesn't post") })
 		end
-		local be = isConc and row.concBreakEven or row.breakEven
-		if be then table.insert(lines, { "  Break-even, each", m(be), "muted" }) end
-		local cs = AuctionIQ.CraftOrSell(acc)
-		if cs then
-			local say = cs.verdict == "even" and "  Craft or sell your reagents: about even"
-				or cs.verdict == "craft" and "  Crafting beats selling your reagents by"
-				or "  Selling your reagents beats crafting by"
-			table.insert(lines, { say, cs.verdict == "even" and "" or m(math.abs(cs.gain)), cs.verdict == "sell" and "bad" or "ok" })
-		end
-	else
-		local profit = AuctionIQ.Prices.CraftProfit(link)
-		if profit then table.insert(lines, { profit >= 0 and "Craft profit" or "Craft loss", m(profit), profit >= 0 and "ok" or "bad", "accent" }) end
 	end
 	-- nothing to say but the header: leave the tooltip alone
 	if #lines == 1 then return {} end

@@ -1,8 +1,6 @@
 -- Recipe scan window, three lists under one bar:
---   Recipes      every learned recipe, in three views of the same scan:
---                  Craft          profit without Concentration, sales and gold a day
---                  Concentration  what spending points pays, per craft and per point
---                  Buy vs craft   the cheapest listing against making it
+--   Recipes      every learned recipe: the best pick's profit (Concentration marked), gold a day and
+--                how many you can make, ranked by gold a day
 --   Work orders  every order the game has listed, with what it really pays and 1KP when it gives knowledge
 --   First crafts recipes that still give their first-craft knowledge point, and what each point costs
 -- Click a column header to sort by it (again to flip). Click a recipe to select it and open it: the
@@ -25,47 +23,36 @@ local TWR = W - SIDE - 3 * GUT - 10 -- the Recipes table's width beside it
 local offset, data = 0, {}
 local scrollBar
 local mode = "recipes"
-local view = "craft" -- the Recipes list's view: craft, conc or buy
 local selected -- recipeID of the selected recipe
-local qty = 1
+local qty -- how many the card queues: nil until you step it, then the suggestion (SUI.Suggest) is used
 local tables, heads = {}, {}
 
--- { label, x, width, sort key, justify }. craft, conc and buy are the Recipes views.
+-- { label, x, width, sort key, justify }. craft is the Recipes list.
 local COLS = {
-	-- short tables: only the columns that rank the rows. The selected row's numbers are in the side
-	-- card, which answers the one question each view is for
-	-- the snapshot: the best pick (most profit a craft, with or without Concentration), what it
-	-- earns and costs, margin, which of its reagents you hold, and how many you can make now.
-	-- Every column ends by x 534, clear of the scroll bar at the table's right edge (TWR + 4)
-	craft = { { "Recipe", 12, 150, "name" }, { "Best", 164, 40, "bestQ", "CENTER" }, { "Profit", 206, 80, "bestProfit" },
-		{ "Cost", 288, 72, "bestCost" }, { "Margin", 362, 52, "bestPct" }, { "Have", 418, 50, "haveFrac", "CENTER" },
-		{ "Max", 472, 62, "bestCan" } },
-	conc = { { "Recipe", 12, 216, "name" }, { "With Conc.", 232, 112, "concProfit" }, { "Extra/pt", 348, 96, "gainPerPoint" },
-		{ "Max", 448, 86, "canMakeConc" } },
-	buy = { { "Recipe", 12, 216, "name" }, { "Craft each", 232, 104, "craftEach" }, { "Cheapest", 340, 100, "buyPrice" },
-		{ "Saves", 444, 90, "buySave" } },
+	-- the Recipes list: only what picks a craft. Profit is the best pick's, with or without
+	-- Concentration (marked), gold a day is that profit times what sells a day, and Make is how many
+	-- you can make now. The selected row's numbers are on the side card. Every column ends by x 534,
+	-- clear of the scroll bar at the table's right edge (TWR + 4)
+	craft = { { "Recipe", 12, 262, "name" }, { "Profit", 278, 92, "bestProfit" }, { "Gold/day", 374, 96, "perDay" },
+		{ "Make", 474, 60, "bestCan" } },
 	-- like CraftSim's: who it's for, rewards, profit, what your reagents cost and the Concentration it takes
 	orders = { { "Recipe", 62, 150, "name" }, { "Customer", 216, 80, "from", "LEFT" }, { "Reagents", 300, 64, "reagentsPct" },
 		{ "Profit", 368, 96, "profit" }, { "", 468, 66, "concentration" } },
 	first = { { "Recipe", 12, 290, "name" }, { "Proceeds", 306, 120, "value" }, { "Point costs", 430, 104, "net" } },
 }
 function SUI.Columns(m) return COLS[m] end
-local SORT = { craft = { key = "bestProfit" }, conc = { key = "gainPerPoint" }, buy = { key = "buySave" }, orders = { key = "default" }, first = { key = "net" } }
-local VIEWS = { { "craft", "Craft", 60 }, { "conc", "Concentration", 108 }, { "buy", "Buy vs craft", 96 } }
+local SORT = { craft = { key = "perDay" }, orders = { key = "default" }, first = { key = "net" } }
 local NAMES = { concentration = "Concentration needed", name = "name", profit = "profit per craft", pct = "margin", concProfit = "profit with Concentration",
-	perPoint = "gold per Concentration point", gainPerPoint = "gold Concentration adds per expected point", soldPerDay = "sold a day", perDay = "gold a day", buySave = "how much buying beats crafting",
+	perPoint = "gold per Concentration point", soldPerDay = "sold a day", perDay = "gold a day",
 	from = "who it's from", commission = "commission", rewardValue = "rewards", cost = "reagents", quality = "quality",
 	value = "what it sells for", net = "cheapest point first", default = "fillable, knowledge, then profit",
-	canMake = "how many you can make now", canMakeConc = "how many you can make with Concentration now",
-	bestQ = "best quality", bestProfit = "profit of the best pick", bestCost = "cost of the best pick", bestPct = "margin of the best pick",
+	canMake = "how many you can make now", bestProfit = "profit of the best pick, with Concentration when it earns more",
 	bestCan = "how many of the best pick you can make now",
-	haveFrac = "how many of the best pick's reagents you hold enough of",
 	reagentsPct = "whether you have the reagents",
-	concentration = "Concentration points", craftEach = "what one costs to make", buyPrice = "cheapest listing",
-	resell = "what it resells for", flip = "buy and relist profit" }
+	concentration = "Concentration points" }
 
--- The list on screen: a Recipes view, or orders / first.
-local function listKey() return mode == "recipes" and view or mode end
+-- The list on screen: recipes (the craft columns), orders or first.
+local function listKey() return mode == "recipes" and "craft" or mode end
 
 --- Sort rows by key (numbers biggest first, names A-Z; asc flips it). Missing values go last.
 local function sortRows(list, key, asc)
@@ -136,7 +123,7 @@ SUI.SelectedRow = selectedRow
 --- other than the selected one. Returns true, or false and why (also printed).
 function SUI.QueueSelected(conc, n, r)
 	r = r or selectedRow()
-	n = math.max(1, math.floor(n or qty))
+	n = math.max(1, math.floor(n or qty or SUI.Suggest(r)))
 	local e, why = SUI.ScanEntry(r, conc)
 	if not e then
 		AuctionIQ.Print("can't queue that: " .. why)
@@ -148,16 +135,16 @@ function SUI.QueueSelected(conc, n, r)
 	return true
 end
 
---- Select a recipe in the Recipes list (as a click does); the quantity goes back to 1.
+--- Select a recipe in the Recipes list (as a click does); the quantity goes back to the suggestion.
 function SUI.Select(recipeID)
-	if recipeID ~= selected then qty = 1 end
+	if recipeID ~= selected then qty = nil end
 	-- the Details view follows the picked recipe; a click on the list means it isn't showing
 	selected = recipeID
 	return SUI.Refresh()
 end
 function SUI.Selected() return selected end
 function SUI.SetQty(n) qty = math.max(1, math.min(999, math.floor(n or 1))); return SUI.Refresh() end
-function SUI.Qty() return qty end
+function SUI.Qty() return qty or SUI.Suggest(selectedRow()) end
 
 local function click(i)
 	local r = data[i + offset]
@@ -175,7 +162,7 @@ local function click(i)
 	if C_TradeSkillUI.OpenRecipe and C_Timer then
 		-- opening the recipe makes the advisor work it out and redraw this window next frame: draw
 		-- once then, not now and again then (each redraw builds the side card)
-		if r.recipeID ~= selected then qty = 1 end
+		if r.recipeID ~= selected then qty = nil end
 		selected = r.recipeID
 		C_TradeSkillUI.OpenRecipe(r.recipeID)
 		C_Timer.After(0, function() if SUI.drawnSel ~= selected then SUI.Refresh() end end)
@@ -360,30 +347,18 @@ end
 --- A Recipes cell's own hover, in Book lines: the reagents column shows each reagent at what it
 --- costs you (the opportunity cost of yours), the profit columns the craft's statement and craft or
 --- sell. nil for the other cells (the recipe's general hover).
-function SUI.RecipeCellLines(r, col, v)
-	v = v or view
+function SUI.RecipeCellLines(r, col)
 	if not r or r.header then return nil end
-	if (v == "craft" and (col == 6 or col == 7)) or (v == "conc" and col == 4) then
-		return SUI.NeedLines(r, v == "conc" or (v == "craft" and r.bestConc))
-	end
+	-- Make (4): the reagents for one craft of the best pick, have against need
+	if col == 4 then return SUI.NeedLines(r, r.bestConc) end
+	-- Profit (2): the best pick's statement, plain or with Concentration
+	if col ~= 2 then return nil end
 	local acc, title
-	-- craft: Profit (3) and Cost (4) explain the best pick, plain or with Concentration
-	if v == "craft" and (col == 3 or col == 4) then
-		if r.bestConc then acc, title = r.concAccounts, "With Concentration" else acc, title = r.accounts, "Without Concentration" end
-	elseif v == "conc" and col == 2 then acc, title = r.concAccounts, "With Concentration" end
+	if r.bestConc then acc, title = r.concAccounts, "With Concentration" else acc, title = r.accounts, "Without Concentration" end
 	if not acc then return nil end
-	local B, T = AuctionIQ.Window.Book, AuctionIQ.Theme
+	local T = AuctionIQ.Theme
 	local lines = { { T.Color("accent", r.name or "?"), T.Color("muted", title) } }
-	if v == "craft" and col == 4 then
-		for _, l in ipairs((AuctionIQ.ReagentBook(acc))) do lines[#lines + 1] = l end
-		if AuctionIQ.Prices.CostBasis and AuctionIQ.Prices.CostBasis() == "held" then
-			lines[#lines + 1] = B.Note("Reagents you hold cost what they'd sell for after the cut: selling them is what crafting gives up. The rest cost the buy price.")
-		end
-		for _, l in ipairs(AuctionIQ.CraftOrSellBook(acc)) do lines[#lines + 1] = l end
-	else
-		for _, l in ipairs((AuctionIQ.CraftBook(acc))) do lines[#lines + 1] = l end
-		lines[#lines + 1] = B.Note("Hover the Cost column for each reagent's opportunity cost.")
-	end
+	for _, l in ipairs((AuctionIQ.CraftBook(acc))) do lines[#lines + 1] = l end
 	return lines
 end
 
@@ -423,7 +398,7 @@ local function hover(owner, i, col)
 	if r.canMakeConc then
 		table.insert(lines, { "  with Concentration", r.canMakeConc .. (r.shortConc and T.Color("muted", "  until " .. short(r.shortConc) .. " runs out") or "") })
 	end
-	table.insert(lines, { T.Color("muted", "Counts use the scan's best reagents and finishing reagents, any rank of each, from bags, banks and the warband bank. Hover Have for each reagent.") })
+	table.insert(lines, { T.Color("muted", "Counts use the scan's best reagents and finishing reagents, any rank of each, from bags, banks and the warband bank. Hover Make for each reagent.") })
 	table.insert(lines, { "Sold per day, region", r.soldPerDay and string.format("%.1f", r.soldPerDay) or "-" })
 	local dm = r.item and AuctionIQ.Demand and AuctionIQ.Demand.Estimate(r.item)
 	if dm then table.insert(lines, { "Sales a day (" .. AuctionIQ.Demand.SOURCE[dm.source] .. ")", AuctionIQ.Demand.Rate(dm.units) }) end
@@ -467,14 +442,6 @@ local function setMode(m)
 end
 SUI.SetMode = function(m) mode = m; offset = 0; if m == "orders" then SUI.FetchOrders() end return SUI.Refresh() end
 function SUI.Mode() return mode end
---- Switch the Recipes list's view: "craft", "conc" or "buy". Shows Recipes if another list is up.
-function SUI.SetView(v)
-	if not COLS[v] or v == "orders" or v == "first" then return {} end
-	mode, view, offset = "recipes", v, 0
-	return SUI.Refresh()
-end
-function SUI.View() return view end
-
 --- Sort by a column (as a header click does): a new column sorts it biggest first, the same one flips.
 function SUI.SortBy(key)
 	local s = SORT[listKey()]
@@ -511,19 +478,6 @@ local function build()
 	SUI.nextButton:SetScript("OnEnter", function(self) Wd.Tooltip(self, SUI.NextLines()) end)
 	SUI.nextButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	status = Wd.Text(frame, 12, -31, W - 24) -- centred between the title bar and the table card
-	-- the Recipes views, at the right of the status line
-	SUI.viewButtons = {}
-	local vx = -12
-	for k = #VIEWS, 1, -1 do
-		local v = VIEWS[k]
-		local b = T.Tab(frame, v[2], v[3], 20)
-		b:SetPoint("TOPRIGHT", vx, -28)
-		b:SetScript("OnClick", function() SUI.SetView(v[1]) end)
-		b.view = v[1]
-		vx = vx - v[3] - 4
-		SUI.viewButtons[k] = b
-	end
-	SUI.viewsWidth = -vx
 	for m, cols in pairs(COLS) do
 		local blank = {}
 		for j, c in ipairs(cols) do blank[j] = { "", c[2], c[3], c[5] } end
@@ -586,7 +540,7 @@ local function build()
 	-- what it makes and costs at today's prices, its reagents at what they cost you, craft or sell,
 	-- and the Queue buttons, with a quantity stepper on the card
 	detail = Wd.SidePanel(frame, SIDE, CARD_H, { rows = 5, srows = 7, buttons = 4,
-		onAction = function(self) self.run(self) end, stepper = function(d) SUI.SetQty(qty + d) end })
+		onAction = function(self) self.run(self) end, stepper = function(d) SUI.SetQty(SUI.Qty() + d) end })
 	detail:SetPoint("TOPLEFT", W - SIDE - GUT, -48)
 	SUI.BuildDetails()
 	frame:EnableMouseWheel(true)
@@ -703,7 +657,7 @@ local function renderDetails()
 	local A = AuctionIQ.AdvisorUI
 	local cur = A and A.Current()
 	local live = mode == "recipes" and detailsOn and cur and cur.recipeID == selected and not cur.order and not A.Classic()
-	local d = live and A.Details(qty, selectedRow()) or nil
+	local d = live and A.Details(SUI.Qty(), selectedRow()) or nil
 	details:SetShown(d ~= nil)
 	if scrollBar and scrollBar.SetShown then scrollBar:SetShown(d == nil) end
 	if not d then return nil end
@@ -754,11 +708,6 @@ local function showTable()
 	if SUI.nextButton then SUI.nextButton:SetShown(mode == "orders"); SUI.UpdateNext() end
 	for m, b in pairs({ orders = SUI.ordersButton, first = SUI.firstButton }) do
 		if b and b.SetAlpha then b:SetAlpha(mode == m and 1 or 0.65) end
-	end
-	for _, b in ipairs(SUI.viewButtons or {}) do
-		T.SetTab(b, mode == "recipes" and view == b.view)
-		-- one list: the card's Which quality? answers Concentration and buy or make
-		b:SetShown(SUI.ShowViews == true)
 	end
 	if scrollBar and scrollBar.SetX then scrollBar:SetX(TWR + 4) end
 	if SUI.tableCard then SUI.tableCard:Place(6, -48, TWR + 10, N * H + 28) end
@@ -1153,26 +1102,6 @@ end
 -- Side cards: each view's card answers the one question the view is for, about the selected row.
 -- { kicker, title, sub, figures, rows, section, note, actions } for Window.DrawSidePanel.
 
--- A reagent list as the card's section rows: each at what it costs you, yours marked with *, each
--- hovering its opportunity cost, stock and prices. From a scan's accounts.
-local function reagentRows(acc)
-	local T = AuctionIQ.Theme
-	local rows, rbook = {}, acc and (AuctionIQ.ReagentBook(acc)) or nil
-	local list = acc and acc.reagents or {}
-	local P = AuctionIQ.Prices
-	for k, rg in ipairs(list) do
-		if k > 4 and #list > 5 then rows[#rows + 1] = { string.format("%d more", #list - 4), "", tip = rbook }; break end
-		local one = AuctionIQ.ReagentBook({ reagents = { rg } })
-		local held = P.Held and P.Held(rg.itemID) or 0
-		local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(rg.itemID)) or ("item " .. rg.itemID)
-		local q = rg.rank and rg.tiers and rg.tiers > 1 and (" " .. AuctionIQ.Window.QualityIcon(rg.rank, 12, rg.tiers)) or ""
-		local tip = { { T.Color("accent", name) .. q } }
-		for j = 2, #one do tip[#tip + 1] = one[j] end
-		rows[#rows + 1] = { (held > 0 and T.Color("accent", "* ") or "") .. string.format("%gx %s%s", rg.n or 0, name, q), one[2] and one[2][2] or "-", tip = tip }
-	end
-	return rows, rbook
-end
-
 -- The same from an order's or first craft's cost lines (Advisor.CostLines, with what you hold).
 local function costLineRows(lines)
 	local T, M = AuctionIQ.Theme, AuctionIQ.FormatMoney
@@ -1197,167 +1126,92 @@ end
 
 local HELD_NOTE = "* you hold some: they cost what they'd sell for, since selling them is what crafting gives up."
 
---- Craft view: craft it, or sell the reagents you hold?
---- The batch rows of a craft's panel (Plan.Batch): size against the suggestion, cash needed now,
---- break-even, the expected net and stock left after the horizon. "-" where a number is missing.
-function SUI.BatchRows(b, r)
+--- How many to queue by default: a week of what sells, in crafts, capped by what you can make now
+--- (when that's known and above zero). At least 1.
+SUI.SUGGEST_DAYS = 7
+function SUI.Suggest(r)
+	if not r or r.header then return 1 end
+	local units = r.dailyUnits or r.soldPerDay
+	local n = units and units > 0 and math.ceil(units * SUI.SUGGEST_DAYS / math.max(1, r.made or 1)) or 1
+	local can = r.bestCan
+	if can == nil then can = r.bestConc and r.canMakeConc or r.canMake end
+	if can and can > 0 then n = math.min(n, can) end
+	return math.max(1, math.min(999, n))
+end
+
+-- The best pick of a row: the Concentration craft when it earns more a craft than the plain one.
+local function usesConc(r)
+	if r.bestConc ~= nil then return r.bestConc end
+	return r.concProfit ~= nil and (r.profit == nil or r.concProfit > r.profit)
+end
+
+--- The one thing that should change the call, or nil: a scan too old to buy on, selling the
+--- reagents you hold beating crafting, or a listing cheaper than making it. Only the first applies.
+SUI.STALE_HOURS = 12
+function SUI.Warning(r)
+	if not r then return nil end
+	local M = AuctionIQ.FormatMoney
+	local age = r.at and time() - r.at
+	if age and age > SUI.STALE_HOURS * 3600 then
+		return string.format("Prices are from a scan %d hours old: scan again before you buy.", math.floor(age / 3600))
+	end
+	local acc = usesConc(r) and r.concAccounts or r.accounts
+	local cs = acc and AuctionIQ.CraftOrSell(acc)
+	if cs and cs.verdict == "sell" then return "Selling your reagents beats crafting by " .. M(math.abs(cs.gain)) .. "." end
+	local save = r.bc and r.bc.save
+	if save and save > 0 then return "Buying one on the AH is " .. M(save) .. " cheaper than making it." end
+	return nil
+end
+
+--- The selected recipe's card: its best pick's profit and gold a day, profit with and without
+--- Concentration, what a point adds, what sells a day and how many you can make, one warning when
+--- something should change the call, and Queue with the suggested amount (or the stepper's).
+function SUI.RecipePanel(r, n)
+	if not r or r.header then return nil end
 	local T, M = AuctionIQ.Theme, AuctionIQ.FormatMoney
 	local dash = T.Color("muted", "-")
-	if not b then
-		return { { "This batch", T.Color("muted", "no sale price in the scan: scan again") },
-			{ "Sold a day, region", r and r.soldPerDay and string.format(r.soldPerDay >= 100 and "%.0f" or "%.1f", r.soldPerDay) or dash } }
-	end
-	local size = string.format("%d %s", b.n, b.n == 1 and "craft" or "crafts")
-	if b.suggested and b.suggested ~= b.n then size = size .. T.Color("muted", string.format(" (suggested %d)", b.suggested)) end
-	local days = b.horizon or 7
-	return {
-		{ "This batch", size, tip = { { "How many" }, { T.Color("muted", b.text or "") } } },
-		{ "Cash needed now", b.cashNow and M(b.cashNow) or dash,
-			tip = { { "Cash needed now" }, { T.Color("muted", "What buying the reagents you don't hold costs, walking the listings you've seen. All reagents at what buying them costs: " .. M(b.material or 0) .. ".") } } },
-		{ "Break-even, each", b.breakEven and M(b.breakEven) or dash,
-			tip = { { "Break-even" }, { T.Color("muted", "The sale price, before the cut, at which this craft pays for itself.") } } },
-		{ string.format("Expected net, %d days", days), b.net and T.Color(b.net >= 0 and "ok" or "bad", M(b.net)) or dash,
-			tip = { { "Expected net proceeds" }, { T.Color("muted", string.format("Sales after the cut and deposits less what the reagents cost, if it sells at the usual pace. If it sells half as fast and %d%% cheaper: %s.",
-				math.floor((AuctionIQ.Decide.Scenario().price or 0) * 100 + 0.5), M(b.netSlow or 0))) } } },
-		{ string.format("Stock left after %d days", days), b.stockLeft and string.format("%.0f of %.0f", b.stockLeft, b.items or 0) or dash },
+	n = n or qty or SUI.Suggest(r)
+	local conc = usesConc(r)
+	local best = conc and r.concProfit or r.profit
+	local can = r.bestCan
+	if can == nil then can = conc and r.canMakeConc or r.canMake end
+	local units = r.dailyUnits or r.soldPerDay
+	-- each craft's statement once: the rows hover them, and Profit hovers the best pick's
+	local concBook = r.concAccounts and AuctionIQ.CraftBook(r.concAccounts, "With Concentration") or nil
+	local plainBook = r.accounts and AuctionIQ.CraftBook(r.accounts, "Without Concentration") or nil
+	local rows = {
+		{ "With Concentration", r.concProfit and money(r.concProfit) or dash, tip = concBook },
+		{ "Without", r.profit and money(r.profit) or dash, tip = plainBook },
+		{ "Each Concentration point", r.gainPerPoint and M(r.gainPerPoint) or dash,
+			tip = { { "Each Concentration point" }, { T.Color("muted", "What a point adds over the plain craft, after Ingenuity's refunds.") } } },
+		{ "Sells a day", units and AuctionIQ.Demand.Rate(units) or dash,
+			tip = r.item and AuctionIQ.Demand and { { "Sells a day" }, { T.Color("muted", AuctionIQ.Demand.Text(AuctionIQ.Demand.Estimate(r.item))) } } or nil },
+		{ "You can make now", can and tostring(can) or dash, tip = SUI.NeedLines(r, conc) },
 	}
-end
-
---- The panel's note: where its numbers come from (who, how old, which prices), then the rest.
-function SUI.SourceNote(b, rest)
-	local T = AuctionIQ.Theme
-	local src = b and b.source and T.Color(b.stale and "bad" or "muted", b.source .. ".") or nil
-	if not src then return T.Color("muted", rest) end
-	return src .. " " .. T.Color("muted", rest)
-end
-
-function SUI.RecipePanel(r, n, v)
-	if not r or r.header then return nil end
-	v = v or view
-	if v == "conc" then return SUI.ConcPanel(r, n) elseif v == "buy" then return SUI.BuyPanel(r, n) end
-	local T, M = AuctionIQ.Theme, AuctionIQ.FormatMoney
-	n = n or qty
-	-- the recipe open in the profession window: the advisor's live card, with its qualities
-	local live = SUI.LiveCard(r.recipeID, n, r)
-	if live then return live end
-	local acc = r.accounts or r.concAccounts
-	local book, profit = acc and AuctionIQ.CraftBook(acc)
-	local rbook, rcost
-	if acc then rbook, rcost = AuctionIQ.ReagentBook(acc) end
-	local cs = acc and AuctionIQ.CraftOrSell(acc)
-	-- every option side by side (craft, sell the reagents, buy and relist, keep), one basis
-	local alt = acc and AuctionIQ.Decide.Alternatives(acc, { bc = r.bc, at = r.at, item = r.item })
-	local csTip = alt and AuctionIQ.Decide.AlternativesLines(alt) or {}
-	if cs then for _, l in ipairs(AuctionIQ.CraftOrSellBook(acc)) do csTip[#csTip + 1] = l end
-	elseif not alt then csTip = { { "Craft or sell?" }, { T.Color("muted", "You hold none of this craft's reagents, so there's nothing to sell instead.") } } end
-	local altText, altColor
-	if alt then altText, altColor = AuctionIQ.Decide.AlternativesText(alt) end
-	local verdict = not alt and T.Color("muted", "You hold none of its reagents: crafting is the only use.")
-		or T.Color(altColor, altText)
-	-- what you paid is sunk: say what the choice costs against it, when they've lost value
-	if cs and cs.paid and math.max(cs.sell, cs.craft) < cs.paid then
-		verdict = verdict .. T.Color("muted", " Below what you paid: you lose " .. M(cs.paid - math.max(cs.sell, cs.craft)) .. " either way.")
-	end
-	local figures = { figure("PROFIT", profit or r.profit, book, (profit or r.profit or 0) >= 0 and "ok" or "bad"),
-		figure("COST", rcost, rbook),
-		-- craft or sell is the sentence above: its numbers are on that sentence's hover
-		{ "MARGIN", r.pct and T.Color(r.pct >= 0 and "ok" or "bad", string.format("%d%%", math.floor(r.pct * 100 + 0.5))) or T.Color("muted", "-"),
-			tip = { { "Margin" }, { T.Color("muted", "Profit over what the reagents cost: what each gold spent on a craft brings back on top.") } } } }
-	-- this batch: how many, the cash it needs now, break-even, what it should bring back, what's left
-	local b = AuctionIQ.Plan.Batch(r, false, n, { gold = GetMoney and GetMoney() or nil })
-	local rows = SUI.BatchRows(b, r)
-	rows[#rows + 1] = { "Gold a day", r.perDay and money(r.perDay) or T.Color("muted", "-"), tip = r.perDay and AuctionIQ.AdvisorUI and AuctionIQ.AdvisorUI.PerDayTip and AuctionIQ.AdvisorUI.PerDayTip(r) or nil }
-	if cs and cs.paid and #rows < 6 then table.insert(rows, 1, { "You paid for yours", M(cs.paid) }) end
-	local srows = reagentRows(acc)
-	local function act(conc)
-		local ok, why = SUI.ScanEntry(r, conc)
-		local what = string.format("%d %s", n, n == 1 and "craft" or "crafts")
-		local label = conc and ("Queue " .. what .. " with Conc.") or ("Queue " .. what)
-		local tip = conc and "Adds the Concentration craft, with the reagents the scan picked." or "Adds the plain craft, with the reagents the scan picked."
-		-- more than your bags cover: say how many you can make now, and what runs short
-		local can, shortID = r.canMake, r.shortItem
-		if conc then can, shortID = r.canMakeConc, r.shortConc or r.shortItem end
+	local warn = SUI.Warning(r)
+	local sub = warn and T.Color("gold", warn) or T.Color("muted", conc and "Best with Concentration." or "Best without Concentration.")
+	local figures = { figure("PROFIT", best, conc and concBook or plainBook, (best or 0) >= 0 and "ok" or "bad"),
+		figure("GOLD A DAY", r.perDay, AuctionIQ.AdvisorUI and AuctionIQ.AdvisorUI.PerDayTip and AuctionIQ.AdvisorUI.PerDayTip(r) or nil) }
+	local function act(withConc)
+		local ok, why = SUI.ScanEntry(r, withConc)
+		local label = string.format("Queue %d", n)
+		local tip = (withConc and "Adds the Concentration craft" or "Adds the plain craft")
+			.. string.format(", with the reagents the scan picked. %d is a week of sales, capped by what you can make now; the arrows change it.", SUI.Suggest(r))
+		local shortID = withConc and (r.shortConc or r.shortItem) or r.shortItem
 		if can and can < n then
-			label = string.format(conc and "Queue %d w/ Conc. · Max %d" or "Queue %d · Max %d", n, can)
+			label = string.format("Queue %d · Max %d", n, can)
 			local nm = shortID and C_Item.GetItemNameByID and C_Item.GetItemNameByID(shortID)
 			tip = tip .. " You have the reagents for " .. can .. " of the " .. n .. " now"
 				.. (shortID and ("; " .. (nm or "a reagent") .. " runs short first") or "") .. ". The Shopping list has the rest."
 		end
 		return { label = label, tip = tip,
 			off = not ok and (why:sub(1, 1):upper() .. why:sub(2) .. ".") or nil,
-			run = function() return SUI.QueueSelected(conc, n, r) end }
+			run = function() return SUI.QueueSelected(withConc, n, r) end }
 	end
-	return { kicker = "CRAFT OR SELL?", title = r.name or "?", item = r.item or false, sub = verdict, subTip = csTip,
-		figures = figures, bar = cs and math.max(0, math.min(1, cs.craft / math.max(1, cs.craft + cs.sell))) or nil,
-		rows = rows, section = { head = "REAGENTS, AT WHAT THEY COST YOU", rows = srows },
-		note = SUI.SourceNote(b, HELD_NOTE), actions = { act(false) }, act = act, batch = b }
-end
-
---- The Concentration panel's EXTRA/PT figure: what a point adds over the plain craft you could
---- make now (or over not crafting, when you can't), from Plan.Batch.
-function SUI.GainFigure(r, n)
-	local T, M = AuctionIQ.Theme, AuctionIQ.FormatMoney
-	local b = AuctionIQ.Plan.Batch(r, true, n, { gold = GetMoney and GetMoney() or nil })
-	local g = b and b.gain
-	local v = g and g.perPoint or r.gainPerPoint
-	return { "EXTRA/PT", v and T.Color(v >= 0 and "ok" or "bad", M(v)) or T.Color("muted", "-"),
-		tip = { { "Gold a Concentration point adds" },
-			{ T.Color("muted", g and (g.versus == "plain" and "Over the plain craft, which you can make now."
-				or "Over not crafting: you can't make the plain craft now, or it doesn't pay.") or "From the scan.") } } }
-end
-
---- Concentration view: is the Concentration worth spending on this craft?
-function SUI.ConcPanel(r, n)
-	local T, M = AuctionIQ.Theme, AuctionIQ.FormatMoney
-	n = n or qty
-	local acc = r.concAccounts
-	local plainBook = r.accounts and AuctionIQ.CraftBook(r.accounts, "Without Concentration")
-	local concBook = acc and AuctionIQ.CraftBook(acc, "With Concentration")
-	local extra = r.concProfit and (r.concProfit - math.max(0, r.profit or 0))
-	local prof = AuctionIQ.OpenProfessionID and AuctionIQ.OpenProfessionID() and AuctionIQ.Me().professions[AuctionIQ.OpenProfessionID()]
-	local have = prof and AuctionIQ.ConcentrationNow and AuctionIQ.ConcentrationNow(prof)
-	local need = r.concentration or 0
-	local rows = { { "Points a craft", need > 0 and tostring(need) or T.Color("muted", "-") },
-		{ "You have now", have and tostring(math.floor(have)) or T.Color("muted", "-") },
-		{ "Crafts it covers", r.canMakeConc and tostring(r.canMakeConc) or T.Color("muted", "-") } }
-	if have and AuctionIQ.CONC_PER_HOUR and AuctionIQ.CONC_PER_HOUR > 0 and need > 0 then
-		local short = need - have
-		rows[#rows + 1] = { short > 0 and "Enough for one in" or "Refill a craft's worth", string.format("%.0f h", math.max(0, short > 0 and short or need) / AuctionIQ.CONC_PER_HOUR) }
-	end
-	local verdict = not extra and T.Color("muted", "No Concentration craft lifts the quality.")
-		or extra > 0 and T.Color("ok", string.format("Worth it: +%s a craft, %s a point.", M(extra), M(r.gainPerPoint or 0)))
-		or T.Color("bad", "Not worth it: the plain craft earns as much.")
-	local p = SUI.RecipePanel(r, n, "craft")
-	return { kicker = "WORTH THE CONCENTRATION?", title = r.name or "?", item = r.concItem or r.item or false, sub = verdict,
-		figures = { figure("PLAIN", r.profit, plainBook, (r.profit or 0) >= 0 and "ok" or "bad"),
-			figure("WITH CONC.", r.concProfit, concBook, (r.concProfit or 0) >= 0 and "ok" or "bad"),
-			SUI.GainFigure(r, n) },
-		bar = have and need > 0 and math.min(1, have / (need * math.max(1, n))) or nil,
-		rows = rows, section = { head = "REAGENTS, AT WHAT THEY COST YOU", rows = (reagentRows(acc or r.accounts)) },
-		note = T.Color("muted", "The bar: your Concentration against what " .. n .. (n == 1 and " craft needs." or " crafts need.")),
-		actions = { p.act(true), p.act(false) } }
-end
-
---- Buy vs craft view: buy it from the AH, or make it?
-function SUI.BuyPanel(r, n)
-	local T, M = AuctionIQ.Theme, AuctionIQ.FormatMoney
-	n = n or qty
-	local bc = r.bc or {}
-	local acc = r.accounts or r.concAccounts
-	local save = bc.save
-	local verdict = not (bc.buy and bc.craft) and T.Color("muted", "No listing or no craft price to compare.")
-		or save > 0 and T.Color("ok", "Buy it: " .. M(save) .. " less than making it.")
-		or T.Color("ok", "Make it: " .. M(-save) .. " less than the cheapest listing.")
-	local p = SUI.RecipePanel(r, n, "craft")
-	return { kicker = "BUY IT OR MAKE IT?", title = r.name or "?", item = r.item or false, sub = verdict,
-		figures = { figure("MAKE EACH", bc.craft, acc and (AuctionIQ.ReagentBook(acc))), figure("BUY EACH", bc.buy),
-			save and { save > 0 and "BUYING SAVES" or "MAKING SAVES", T.Color("ok", M(math.abs(save))) } or { "SAVES", T.Color("muted", "-") } },
-		rows = { { "Resells for, after cut", bc.resell and M(bc.resell) or T.Color("muted", "-") },
-			{ "Buy and relist", bc.flip and money(bc.flip) or T.Color("muted", "-") },
-			{ "Sold a day, region", r.soldPerDay and string.format(r.soldPerDay >= 100 and "%.0f" or "%.1f", r.soldPerDay) or T.Color("muted", "-") } },
-		section = { head = "REAGENTS, AT WHAT THEY COST YOU", rows = (reagentRows(acc)) },
-		note = T.Color("muted", "The cheapest listing may be only a few items: check the AH before buying out."),
-		actions = { p.actions[1] } }
+	return { kicker = "CRAFT IT?", title = r.name or "?", item = (conc and r.concItem) or r.item or false, sub = sub,
+		figures = figures, rows = rows, act = act,
+		actions = { act(conc), { label = "Details", tip = "Break-even, a price check, whether it will sell and what drives the cost.",
+			run = function() return SUI.SetDetails(true) end } } }
 end
 
 --- Work orders: take this order?
@@ -1412,12 +1266,15 @@ end
 
 --- The advisor's card for a recipe, when it's the one worked out live (open in the profession
 --- window, not as an order) and the old Advisor window is off. nil otherwise.
-function SUI.LiveCard(recipeID, n, scanRow)
+--- The card for a recipe open in the profession window that the scan hasn't priced: the slim card,
+--- from the advisor's live result for it. nil when that recipe isn't the one worked out.
+function SUI.LiveCard(recipeID, n)
 	local A = AuctionIQ.AdvisorUI
-	if not (A and A.Card and recipeID) or A.Classic() then return nil end
+	if not (A and A.Current and recipeID) then return nil end
 	local cur = A.Current()
 	if not cur or cur.recipeID ~= recipeID or cur.order then return nil end
-	return A.Card(n or qty, scanRow)
+	local ok, row = pcall(AuctionIQ.Scan.Summary, cur)
+	return ok and row and SUI.RecipePanel(row, n) or nil
 end
 
 -- The selected row's card, for the list showing.
@@ -1427,14 +1284,14 @@ local function renderDetail()
 	local d
 	if mode == "recipes" then
 		local sr = selectedRow()
-		d = sr and SUI.RecipePanel(sr) or (view == "craft" and SUI.LiveCard(selected, qty))
+		d = sr and SUI.RecipePanel(sr) or SUI.LiveCard(selected, qty)
 	else
 		for _, x in ipairs(data) do if SUI.RowKey(x) == SUI.selRow then d = x; break end end
 		d = d and (mode == "orders" and SUI.OrderPanel(d) or SUI.FirstPanel(d))
 	end
 	if not d then
 		local ask = mode == "orders" and "TAKE THIS ORDER?" or mode == "first" and "WORTH THE KNOWLEDGE?"
-			or view == "conc" and "WORTH THE CONCENTRATION?" or view == "buy" and "BUY IT OR MAKE IT?" or "CRAFT OR SELL?"
+			or "CRAFT IT?"
 		d = { kicker = ask, title = T.Color("muted", mode == "recipes" and "Pick a recipe" or "Pick a row"),
 			note = T.Color("muted", "Click a row to see the numbers that answer it.") }
 	end
@@ -1445,23 +1302,18 @@ end
 SUI.RenderPanel = function() renderDetail() end
 SUI.RenderDetail = renderDetail
 
--- What a Recipes view leaves out: rows with nothing to show in it.
-local INVIEW = {
-	craft = function() return true end,
-	conc = function(r) return r.concProfit ~= nil end,
-	buy = function(r) return r.buyPrice ~= nil end,
-}
-
 --- Redraw from the saved scan. Returns the row texts, for tests.
 -- Worked-out recipe rows, kept between redraws (see SUI.Refresh). Weak keys: an old scan's rows go.
 local rowCache, rowGen = { rows = setmetatable({}, { __mode = "k" }) }, 0
 SUI.ROW_AGE = 60
 function SUI.InvalidateRows() rowGen = rowGen + 1 end
+--- A saved scan row as the list last worked it out (today's prices), or nil. For the game list's tags.
+function SUI.WorkedRow(saved) return rowCache.rows[saved] end
 for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "SKILL_LINES_CHANGED", "TRAIT_CONFIG_UPDATED", "PLAYERBANKSLOTS_CHANGED", "NEW_RECIPE_LEARNED" }) do
 	AuctionIQ.On(ev, SUI.InvalidateRows)
 end
 
--- One saved row worked out for the list: today's prices, what you can make, what you hold.
+-- One saved row worked out for the list: today's prices and what you can make.
 -- This is the expensive part of a redraw (pricing every reagent of every recipe).
 local function bestPick(r)
 	-- the best pick: the Concentration craft when it earns more a craft than the plain one
@@ -1469,8 +1321,6 @@ local function bestPick(r)
 	r.bestConc = useConc
 	r.bestQ = useConc and r.concQuality or r.quality
 	r.bestProfit = useConc and r.concProfit or r.profit
-	r.bestCost = useConc and (r.concCost or r.cost) or r.cost
-	r.bestPct = r.bestProfit and r.bestCost and r.bestCost > 0 and r.bestProfit / r.bestCost or nil
 	r.bestCan = useConc and r.canMakeConc or r.canMake
 	return useConc
 end
@@ -1490,17 +1340,8 @@ function workRowNow(saved, current, concNow)
 	r.current = not r.line or not current or r.line == current
 	r.canMake, r.canMakeConc, r.shortItem, r.shortConc = AuctionIQ.Scan.Craftable(r, concNow)
 	r.bc = AuctionIQ.Scan.BuyOrCraft(r)
-	r.buySave = r.bc and r.bc.save
-	r.buyPrice, r.resell, r.flip = r.bc and r.bc.buy, r.bc and r.bc.resell, r.bc and r.bc.flip
 	r.gainPerPoint = AuctionIQ.Scan.GainPerPoint(r)
 	local useConc = bestPick(r)
-	-- which reagents of the best pick you hold enough of for one craft, any rank counting
-	local needs = AuctionIQ.Scan.Needs(useConc and r.concAccounts or r.accounts, r.recipeID)
-	if needs and #needs > 0 then
-		local got = 0
-		for _, g in ipairs(needs) do if g.have >= g.need then got = got + 1 end end
-		r.haveN, r.needN, r.haveFrac = got, #needs, got / #needs
-	end
 	-- the Concentration craft with your own reagents, when the best mix needs a rank you don't hold
 	-- (this expansion's recipes: each is worked out once until your bags or Concentration change)
 	if r.concProfit and r.current and (r.canMakeConc or 0) == 0 then
@@ -1601,15 +1442,13 @@ function SUI.Draw()
 				rowCache.rows[saved] = r
 			end
 		end
-		if not INVIEW[view](r) then
-			-- not part of this view
-		elseif r.current then
+		if r.current then
 			-- only the expansion the profession window has open
 			table.insert(groups, r)
 			count = count + 1
 		end
 	end
-	for _, r in ipairs(sortRows(groups, SORT[view].key, SORT[view].asc)) do table.insert(data, r) end
+	for _, r in ipairs(sortRows(groups, SORT.craft.key, SORT.craft.asc)) do table.insert(data, r) end
 	if t0 then AuctionIQ.MeasureAdd("craft redraw: rows" .. (fresh and "" or " (worked out)"), debugprofilestop() - t0) end
 	SUI.waiting = waiting
 	if waiting > 0 then SUI.FinishRows() end
@@ -1619,8 +1458,7 @@ function SUI.Draw()
 		local age = s and time() - s.at
 		local ago = age and (age < 3600 and string.format("%d min ago", math.floor(age / 60))
 			or age < 86400 and string.format("%dh ago", math.floor(age / 3600)) or string.format("%d days ago, scan again", math.floor(age / 86400)))
-		local what = view == "conc" and "recipes can use Concentration" or view == "buy" and "recipes have a listing" or "recipes"
-		status:SetText(s and T.Color(age and age >= 86400 and "bad" or "muted", string.format("%d %s, scanned %s.%s", count, what,
+		status:SetText(s and T.Color(age and age >= 86400 and "bad" or "muted", string.format("%d recipes, scanned %s.%s", count,
 			ago or "", waiting > 0 and T.Color("muted", " Updating prices...") or ""))
 			or T.Color("muted", "Open a profession and press Scan."))
 	end
@@ -1636,36 +1474,20 @@ function SUI.Draw()
 			r.cells[1]:SetText(T.Color(d.current and "accent" or "muted", d.expansion) .. T.Color("muted", string.format(d.current and "  current, %d" or "  older, %d", d.n)))
 			table.insert(out, "== " .. d.expansion)
 		elseif d then
-			local q = view == "conc" and d.concQuality or d.quality
-			r.cells[1]:SetText(AuctionIQ.Window.ItemIcon(view == "conc" and (d.concItem or d.item) or (d.item or d.concItem), 15)
+			local q = d.bestQ or d.quality
+			r.cells[1]:SetText(AuctionIQ.Window.ItemIcon(d.bestConc and (d.concItem or d.item) or (d.item or d.concItem), 15)
 				.. AuctionIQ.Window.QualityIcon(q, 14, d.tiers) .. " " .. (d.current and (d.name or "?") or T.Color("muted", d.name or "?")))
-			if view == "craft" then
-				-- the best pick: its rank (and Concentration), profit, cost, margin, how many now
-				-- rank, and the Concentration mark when the best pick uses it (its points are on the card)
-				r.cells[2]:SetText(AuctionIQ.Window.QualityIcon(d.bestQ, 13, d.tiers) .. (d.bestConc and (" " .. AuctionIQ.Window.ConcIcon(11)) or ""))
-				r.cells[3]:SetText(money(d.bestProfit))
-				r.cells[4]:SetText(d.bestCost and AuctionIQ.FormatMoney(d.bestCost) or T.Color("muted", "-"))
-				r.cells[5]:SetText(d.bestPct and T.Color(d.bestPct >= 0 and "ok" or "bad", string.format("%d%%", math.floor(d.bestPct * 100 + 0.5))) or T.Color("muted", "-"))
-				r.cells[6]:SetText(d.needN and T.Color(d.haveN == d.needN and "ok" or "bad", d.haveN .. "/" .. d.needN) or T.Color("muted", "-"))
-				r.cells[7]:SetText(n(d.bestCan))
-				table.insert(out, string.format("%s profit=%d", d.name, math.floor(d.bestProfit or 0)))
-			elseif view == "conc" then
-				r.cells[2]:SetText(AuctionIQ.Window.QualityIcon(d.concQuality, 14, d.tiers) .. " " .. money(d.concProfit))
-				r.cells[3]:SetText(m(d.gainPerPoint or d.perPoint))
-				r.cells[4]:SetText(n(d.canMakeConc))
-				table.insert(out, string.format("%s conc=%d pp=%d", d.name, math.floor(d.concProfit or 0), math.floor(d.perPoint or 0)))
-			else
-				local bc = d.bc or {}
-				r.cells[2]:SetText(bc.craft and AuctionIQ.FormatMoney(bc.craft) or T.Color("muted", "-"))
-				r.cells[3]:SetText(bc.buy and AuctionIQ.FormatMoney(bc.buy) or T.Color("muted", "-"))
-				r.cells[4]:SetText(bc.save and (bc.save > 0 and T.Color("ok", "buy, " .. AuctionIQ.FormatMoney(bc.save)) or T.Color("muted", "craft"))
-					or T.Color("muted", "-"))
-				table.insert(out, string.format("%s save=%d", d.name, math.floor(bc.save or 0)))
-			end
+			-- the best pick's profit, the Concentration mark when it uses it, gold a day, how many now
+			r.cells[2]:SetText(money(d.bestProfit) .. (d.bestConc and (" " .. AuctionIQ.Window.ConcIcon(11)) or ""))
+			r.cells[3]:SetText(m(d.perDay))
+			r.cells[4]:SetText(n(d.bestCan))
+			table.insert(out, string.format("%s profit=%d day=%d", d.name, math.floor(d.bestProfit or 0), math.floor(d.perDay or 0)))
 		end
 	end
 	AuctionIQ.Measure("craft redraw: side card", renderDetail)
 	AuctionIQ.Measure("craft redraw: details", renderDetails)
+	-- the game list's tags follow today's numbers
+	if AuctionIQ.ListTags then AuctionIQ.ListTags.Refresh() end
 	return out
 end
 
@@ -1781,7 +1603,7 @@ function SUI.ShowRecipe(recipeID, force)
 	if recipeID then
 		if mode ~= "recipes" and force then mode = "recipes" end
 		if mode == "recipes" then
-			if recipeID ~= selected then qty = 1 end
+			if recipeID ~= selected then qty = nil end
 			selected = recipeID
 		end
 	end

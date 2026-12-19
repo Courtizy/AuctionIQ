@@ -5,11 +5,10 @@
 ## Features
 
 **Craft**
-- **Every recipe ranked by profit**, Concentration included, for the expansion the profession window has open
-- **A craft card beside the profession window**: the best quality to aim for, the cheapest reagent mix for it, an on/off Concentrate switch, and one click to queue it
-- **Where an estimate breaks**: break-even sale price, a downside scenario, what Concentration adds per point, and what each sales estimate rests on
-- **Your options side by side**: craft it, sell the reagents you hold, buy out the item and relist it, or keep what you have. All are measured the same way: gold gained against keeping what you hold, at today's prices after the AH cut, for one craft's worth. When the profession scan is over 12 hours old or the item has no price, the card says to refresh first.
-- **Batch odds**: the chance a week's sales pay back 10, 30 or 100 crafts, the gold that comes back and the stock left, from 1,000 simulated weeks that draw each craft's Multicraft and Resourcefulness procs, one price shock and the week's sales
+- **Every recipe ranked by gold a day**: one list with each recipe's best profit (Concentration marked when it pays more), gold a day and how many you can make, for the expansion the profession window has open
+- **Profit tags on the game's recipe list**: each recipe in the profession window shows its profit at the right of its row, in the game's own order
+- **A slim craft card**: profit with and without Concentration, what a point adds, sales a day, how many you can make, and Queue with a week of sales as the amount. One warning shows only when it should change the call: a scan over 12 hours old, selling your reagents beats crafting, or buying one beats making it
+- **A short tooltip on TSM's numbers**: what it sells for after the AH cut, TSM's crafting cost, the profit between them and how it posts. Hold Shift for the full breakdown
 - **Work orders worth taking**: commission, rewards and knowledge points against what the reagents cost you
 - **Specialization presets and a tree calculator**: a build for each thing a profession sells (Light or Void potions, Flasks, Disenchanting...), tested against your own prices, and nodes you can click to try points of your own
 
@@ -59,8 +58,8 @@
 
 1. **Open each profession window once** on each crafter, so AuctionIQ learns your recipes, stats and specialization. It reads every recipe the profession has a few milliseconds a frame, and not again for five minutes, so opening the window doesn't stall.
 2. **Visit the Auction House** and let TSM (or your own searches) look at prices. AuctionIQ keeps what the AH shows you and uses it beside TSM's numbers.
-3. **Rank your recipes.** With a profession open, type `/aiq scan`. Every recipe is listed by gold a day, with and without Concentration.
-4. **Read the craft card.** Pick a recipe and the card beside the profession window shows the quality to aim for, the reagents to use, the profit and where that estimate could go wrong. Flip the Concentrate switch to compare.
+3. **Rank your recipes.** With a profession open, type `/aiq scan`. Every recipe is listed by gold a day, and the game's recipe list shows each one's profit.
+4. **Read the craft card.** Pick a recipe and the card shows its profit with and without Concentration, sales a day and how many to queue. Details has the break-even chart.
 5. **Queue it.** Add the craft to the queue. The shopping list fills in with the reagents you're missing.
 6. **Buy and post at the AH.** Buy the shopping list with TSM's Shopping tab. Post what you've made with TSM's Post scan.
 7. **Check the Overview** (`/aiq`) whenever you log in: it lists what deserves your attention, ranked by what acting now is expected to add.
