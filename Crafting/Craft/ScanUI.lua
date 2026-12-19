@@ -1650,7 +1650,7 @@ function SUI.OrderCard(d)
 	end
 	local tiles = {
 		{ head = "Pays", value = money(pays), raw = pays, tip = SUI.OrderCellLines(d, 3) },
-		{ head = "Cost", value = d.ok and money(d.cost) or T.Color("muted", "-"), raw = d.cost, tip = reagTip },
+		{ head = "Cost", value = d.ok and money(d.cost and -d.cost) or T.Color("muted", "-"), raw = d.cost, tip = reagTip },
 		{ head = "Profit", value = d.ok and money(d.profit) or T.Color("muted", "-"), raw = d.profit, tip = d.ok and SUI.OrderCellLines(d, 4) or nil },
 	}
 	local from = (d.kind and (d.kind .. ", ") or "") .. (d.customer or d.from or "?")
