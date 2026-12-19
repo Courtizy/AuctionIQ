@@ -2401,7 +2401,7 @@ cc = L.eval("""(function() local S = AuctionIQ.ScanUI; local old = S.Concentrati
   out.altN, out.altDim, out.altBest = #alt.tiles, alt.tiles[1].dim, alt.tiles[2].best
   S.ConcentrationNow = function() return 40 end
   local sh = S.RecipePanel({ name = 'b', recipeID = 4, profit = 20000, concProfit = 50000, concentration = 80, bestConc = true, accounts = {}, concAccounts = {} }, 1)
-  out.shDim, out.shSub, out.shBest = sh.tiles[1].dim, sh.tiles[1].sub, sh.tiles[2].best
+  out.shDim, out.shSub, out.shBest = sh.tiles[1].dim, sh.tiles[1].sub, sh.tiles[2].best; out.shHead = sh.tiles[1].head
   S.ConcentrationNow = old
   return out end)()""")
 check("craft card: the Concentration craft shows even when it doesn't pay, greyed, and Without Conc is BEST",
@@ -2414,7 +2414,7 @@ bp = L.eval("""(function() local S = AuctionIQ.ScanUI
 check("craft list: Profit is the plain craft's when you haven't the Concentration now, the Conc craft's when you have",
       bp[1] == 20000 and bp[2] == 50000)
 check("craft card: not enough Concentration now greys its tile, says what it needs, and Without Conc is the pick",
-      cc.shDim and "you have 40" in plain(cc.shSub) and cc.shBest)
+      cc.shDim and "you have 40" in plain(cc.shSub) and cc.shBest and plain(cc.shHead).endswith(" 80 / 40"))
 np = AuctionIQ.ScanUI.RecipePanel(L.eval("{ name = 'Recycle Potions', recipeID = 2 }"), 1)
 check("scan card: a craft with no price says so, with no chips or Queue",
       np is not None and len(list(np.tiles.values())) == 0 and "no price" in plain(np.note) and np.chips is None and np.actions is None)

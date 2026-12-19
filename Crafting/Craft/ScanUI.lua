@@ -1492,7 +1492,9 @@ function SUI.RecipePanel(r, n)
 			end
 		end
 		-- greyed when you haven't the Concentration for it, or it doesn't pay
-		tiles[#tiles + 1] = { head = ci .. (pts and string.format(" %d", pts) or " Conc"), value = money(cProfit),
+		-- what it takes / what you have now (just what it takes when that's unknown)
+		local head = ci .. ((need and have) and string.format(" %d / %d", need, have) or pts and string.format(" %d", pts) or " Conc")
+		tiles[#tiles + 1] = { head = head, value = money(cProfit),
 			raw = cProfit, sub = sub, best = conc, dim = short or not pays, tip = concBook }
 		-- the tile is one line now: what it adds (or what you have) heads its hover
 		if concBook and sub then table.insert(concBook, 1, { T.Color(short and "muted" or "fg", sub) }) end
