@@ -495,6 +495,9 @@ local function newCard(parent, width, height, onStep)
 	c:SetSize(width, height)
 	c.width = width
 	c.bg = T.BorderCard(c, 0, 0, width, height)
+	-- as ElvUI lays out its own windows: the card is the window's grey with a black edge, and only
+	-- the tiles and chips on it are the dark cards, so their edges show against it
+	c.bg:SetColorTexture(0, 0, 0, 0)
 	local top = c:CreateTexture(nil, "ARTWORK")
 	top:SetPoint("TOPLEFT", 0, 0); top:SetSize(width, 2)
 	T.AccentTexture(top)
