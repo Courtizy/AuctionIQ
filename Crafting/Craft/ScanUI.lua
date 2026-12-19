@@ -40,7 +40,9 @@ local mode = "recipes"
 --- How many rows the list showing has.
 -- Craft list and Work orders are the narrow window (list over a card); First crafts the wide one
 local function isNarrow() return mode ~= "first" end
-local function shownRows() return isNarrow() and NR or N end
+local listRows = NR -- the narrow list's rows: all 12 for the Craft list, as many as there are orders (4 to 12)
+local function shownRows() return isNarrow() and listRows or N end
+function SUI.ListRows() return shownRows() end
 --- Size the window, only when that changes, and place the docked windows again around it.
 local function resize(w, h)
 	if not (frame and frame.SetSize) then return end
@@ -61,7 +63,7 @@ local COLS = {
 	craft = { { "Recipe", 12, 186, "name" }, { "Profit", 202, 144, "bestProfit" }, { "Make", 350, 50, "bestCan" } },
 	-- Work orders, the same narrow shape: Claim, the order, whether you hold its reagents and its
 	-- profit; who it's for, what it pays and the Concentration it takes are on the card under it
-	orders = { { "Recipe", 64, 166, "name" }, { "Reagents", 234, 64, "reagentsPct" }, { "Profit", 302, 98, "profit" } },
+	orders = { { "Recipe", 64, 152, "name" }, { "Reagents", 220, 78, "reagentsPct" }, { "Profit", 302, 98, "profit" } },
 	first = { { "Recipe", 12, 290, "name" }, { "Proceeds", 306, 120, "value" }, { "Point costs", 430, 104, "net" } },
 }
 function SUI.Columns(m) return COLS[m] end
@@ -968,6 +970,28 @@ local function renderDetails()
 	return d
 end
 
+--- The narrow window for a list of n rows: the list's card, the card under it, the footer and the
+--- window's height all follow it, so a few orders don't leave a column of empty rows.
+function SUI.FitList(n)
+	if not (frame and SUI.tableCard and cardN) then return end
+	listRows = n
+	local listH = n * H + 28
+	SUI.tableCard:Place(GUT, LY, TWN + 10, listH)
+	local cy = LY - listH - GUT
+	cardN:ClearAllPoints(); cardN:SetPoint("TOPLEFT", GUT, cy)
+	local fy = cy - PANEL_H - GUT
+	if status and status.ClearAllPoints then status:ClearAllPoints(); status:SetPoint("TOPLEFT", GUT + 4, fy - 6) end
+	for _, b in ipairs({ SUI.footFill, SUI.footNext }) do
+		b:ClearAllPoints(); b:SetPoint("TOPRIGHT", frame, "TOPLEFT", NW - GUT, fy - 2)
+	end
+	for i, r in ipairs(tables[listKey()] or {}) do
+		if r.line then r.line:SetShown(i <= n) end
+		if r.button then r.button:SetShown(i <= n) end
+	end
+	-- the Craft list's height with Details open is renderDetails' to set
+	if not (mode == "recipes" and detailsOn) then resize(NW, -fy + 28) end
+end
+
 -- Show only the active list's table and headers, with an arrow on the sorted column.
 local function showTable()
 	local T = AuctionIQ.Theme
@@ -990,7 +1014,7 @@ local function showTable()
 	local narrow = isNarrow()
 	-- the Craft list and Work orders are the narrow window, First crafts the wide one
 	-- (with Details open the Craft list is wider: renderDetails sizes it)
-	if not narrow then resize(W, WH) elseif mode == "orders" then resize(NW, NH) end
+	if not narrow then resize(W, WH) end
 	for _, b in ipairs({ SUI.allButton, SUI.firstButton, SUI.ordersButton, SUI.listButton, SUI.scanButton }) do
 		if b and b.SetShown then b:SetShown(not narrow) end
 	end
@@ -1009,7 +1033,7 @@ local function showTable()
 	if SUI.strip then SUI.strip:Visible(narrow) end
 	if status and status.ClearAllPoints then
 		status:ClearAllPoints()
-		if narrow then status:SetPoint("TOPLEFT", GUT + 4, FOOT_Y - 6); status:SetWidth(NW - 2 * GUT - (mode == "orders" and 190 or 150))
+		if narrow then status:SetWidth(NW - 2 * GUT - (mode == "orders" and 190 or 150))
 		else status:SetPoint("TOPLEFT", 12, -31); status:SetWidth(W - 24) end
 	end
 	if cardN and not narrow then cardN:Hide() end
@@ -1020,8 +1044,10 @@ local function showTable()
 	scrollBar = narrow and sbNarrow or sbWide
 	SUI.scrollBar = scrollBar
 	if SUI.tableCard then
-		if narrow then SUI.tableCard:Place(GUT, LY, TWN + 10, NCARD_H) else SUI.tableCard:Place(GUT, -48, TWR + 10, CARD_H) end
+		if not narrow then SUI.tableCard:Place(GUT, -48, TWR + 10, CARD_H) end
 	end
+	-- the Craft list keeps all its rows; Work orders fits them once its orders are read (refreshLists)
+	if narrow and mode == "recipes" then SUI.FitList(NR) end
 	for m, rows in pairs(tables) do
 		local on = m == listKey()
 		for _, r in ipairs(rows) do
@@ -1340,6 +1366,7 @@ local function refreshLists()
 		list = keep
 	end
 	data = sortRows(list, SORT[mode].key, SORT[mode].asc) -- mode is orders or first here
+	if mode == "orders" then SUI.FitList(math.max(4, math.min(NR, #data))) end
 	offset = math.max(0, math.min(offset, #data - shownRows()))
 	scrollBar:Set(offset, shownRows(), #data)
 	if mode == "orders" then
@@ -1623,7 +1650,7 @@ function SUI.OrderCard(d)
 	end
 	local tiles = {
 		{ head = "Pays", value = money(pays), raw = pays, tip = SUI.OrderCellLines(d, 3) },
-		{ head = "Reagents", value = d.ok and money(d.cost) or T.Color("muted", "-"), raw = d.cost, tip = reagTip },
+		{ head = "Cost", value = d.ok and money(d.cost) or T.Color("muted", "-"), raw = d.cost, tip = reagTip },
 		{ head = "Profit", value = d.ok and money(d.profit) or T.Color("muted", "-"), raw = d.profit, tip = d.ok and SUI.OrderCellLines(d, 4) or nil },
 	}
 	local from = (d.kind and (d.kind .. ", ") or "") .. (d.customer or d.from or "?")

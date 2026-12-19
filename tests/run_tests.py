@@ -3181,12 +3181,13 @@ oc = L.eval("""(function(o) local S = AuctionIQ.ScanUI; local d = S.OrderCard(o)
   for _, t in ipairs(d.tiles) do out.heads[#out.heads + 1] = t.head end
   out.reagTip = d.tiles[2].tip ~= nil
   return out end)""")(by[77])
-check("orders card: Pays, Reagents and Profit tiles, two chips, no stepper, Open order last",
-      list(oc.heads.values()) == ["Pays", "Reagents", "Profit"] and oc.chips == 2 and oc.steps and oc.act == "Open order")
+check("orders card: Pays, Cost and Profit tiles, two chips, no stepper, Open order last",
+      list(oc.heads.values()) == ["Pays", "Cost", "Profit"] and oc.chips == 2 and oc.steps and oc.act == "Open order")
 run("AuctionIQ.ScanUI.SetMode('orders')")
 nar = L.eval("{ AuctionIQ.ScanUI.footNext:IsShown(), AuctionIQ.ScanUI.footFill:IsShown(), AuctionIQ.ScanUI.stripOrders:IsShown() }")
 check("orders: the narrow window, Claim next in the footer where Fill queue is, the strip links back to the Craft list",
       nar[1] and not nar[2] and nar[3])
+check("orders: the list fits its orders (at least 4 rows), not 12 empty ones", L.eval("AuctionIQ.ScanUI.ListRows()") == 4)
 tw = L.eval("""(function()
   local f = CreateFrame('Frame'); STUB.entered = {}
   local rows = AuctionIQ.Window.Table(f, { { 'A', 12, 50 }, { 'B', 70, 50 } }, 3, 0, 18, nil, function(_, i) table.insert(STUB.entered, i) end, 200)
