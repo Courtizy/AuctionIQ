@@ -3699,6 +3699,10 @@ check("break-even chart hover: the price step under the mouse, and each craft's 
 audit("craft details")
 run("AuctionIQ.ScanUI.SetDetails(false); AuctionIQ.ScanUI.SetMode('orders')")
 audit("craft orders")
+g = L.eval("""(function(o) local S = AuctionIQ.ScanUI; local c = S.NarrowCard(); S.DrawCard(c, S.OrderCard(o))
+  local t = c.tiles; return { t[1].y, t[2].y, t[3].y, t[1].w + t[2].w + c.GAP, t[3].w, c.IW, c.shift, c:GetHeight() } end)""")(by[77])
+check("orders card: Pays and Cost side by side, Profit across the whole width under them, the card a row taller",
+      g[1] == g[2] and g[3] < g[1] and g[4] == g[6] and g[5] == g[6] and g[7] > 0 and g[8] > L.eval("AuctionIQ.ScanUI.PANEL_H or 172"))
 run("AuctionIQ.ScanUI.SetMode('recipes'); AuctionIQ.ScanUI.SetDetails(true)")
 run("AuctionIQ.ScanUI.SetDetails(false)")
 check("details: Back returns to the list", L.eval("AuctionIQ.ScanUI.DetailsOn()") is False and not AuctionIQ.ScanUI.DetailsShown())

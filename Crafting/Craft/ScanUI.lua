@@ -29,6 +29,7 @@ local STRIP_Y, STRIP_H = -32, 24
 local LY = STRIP_Y - STRIP_H - GUT -- the list card's top
 local NCARD_H = NR * H + 28
 local PANEL_H = 172 -- the card under the list
+local ORDER_EXTRA = 30 -- the Work orders card: its tiles take a second row (24 tall, 6 apart)
 local CY = LY - NCARD_H - GUT -- its top
 local FOOT_Y = CY - PANEL_H - GUT
 local NH = -FOOT_Y + 28
@@ -522,6 +523,7 @@ local function newCard(parent, width, height, onStep)
 	-- the tiles and chips are cards on the card: they sit on their own layer above it
 	local body = CreateFrame("Frame", nil, c)
 	body:SetPoint("TOPLEFT", 0, 0); body:SetSize(width, height)
+	c.body = body
 	-- up to three tiles side by side (two crafts, or an order's Pays, Reagents and Profit); one alone
 	-- takes the whole width
 	-- each tile one line: the Concentration it takes on the left, the profit on the right
@@ -550,14 +552,14 @@ local function newCard(parent, width, height, onStep)
 		t.hit = hit(0, TY, 10, TH)
 		c.tiles[k] = t
 	end
-	c.TY, c.TH, c.GAP, c.IW = TY, TH, GAP, IW
+	c.TY, c.TH, c.GAP, c.IW, c.shift = TY, TH, GAP, IW, 0
 	-- two chips under the tiles: the number, then what it is
 	local CY0 = TY - TH - GAP
 	local cw = math.floor((IW - 4) / 2)
 	c.chips = {}
 	for k = 1, 2 do
 		local x = CARD_PAD + (k - 1) * (cw + 4)
-		local ch = { card = T.BorderCard(body, x, CY0, k == 1 and cw or IW - cw - 4, 20) }
+		local ch = { card = T.BorderCard(body, x, CY0, k == 1 and cw or IW - cw - 4, 20), x = x, w = k == 1 and cw or IW - cw - 4 }
 		ch.text = Wd.OneLine(Wd.Text(body, x + 7, CY0 - 4, (k == 1 and cw or IW - cw - 4) - 10, "LEFT", "GameFontHighlightSmall"))
 		ch.hit = hit(x, CY0, k == 1 and cw or IW - cw - 4, 20)
 		c.chips[k] = ch
@@ -622,21 +624,46 @@ function SUI.DrawCard(c, d)
 	local n = #tiles
 	local IW, TY, TH, GAP = c.IW, c.TY, c.TH, c.GAP
 	local tw = n > 1 and math.floor((IW - (n - 1) * GAP) / n) or IW
+	-- d.twoRows (an order's three): two tiles over one, everything under them moves down a row
+	local twoRows = d.twoRows and n == 3
+	local half = math.floor((IW - GAP) / 2)
+	local shift = twoRows and (TH + GAP) or 0
+	if c.shift ~= shift then
+		c.shift = shift
+		local CY0 = TY - TH - GAP - shift
+		for _, ch in ipairs(c.chips) do
+			ch.card:Place(ch.x, CY0, ch.w, 20)
+			ch.text:ClearAllPoints(); ch.text:SetPoint("TOPLEFT", ch.x + 7, CY0 - 4)
+			ch.hit:ClearAllPoints(); ch.hit:SetPoint("TOPLEFT", ch.x, CY0)
+		end
+		local WY = CY0 - 20 - GAP
+		c.warnBg:ClearAllPoints(); c.warnBg:SetPoint("TOPLEFT", CARD_PAD, WY)
+		c.warn:ClearAllPoints(); c.warn:SetPoint("TOPLEFT", CARD_PAD + 7, WY - 3)
+		c.warnHit:ClearAllPoints(); c.warnHit:SetPoint("TOPLEFT", CARD_PAD, WY)
+	end
 	local p = T.Px(c)
 	for k, t in ipairs(c.tiles) do
 		local x = tiles[k]
 		local on = x ~= nil
 		local tx = CARD_PAD + (k - 1) * (tw + GAP)
 		local w = (k == n and n > 1) and (IW - (n - 1) * (tw + GAP)) or tw
+		local ty = TY
+		if twoRows then
+			-- the first two side by side, the last across the whole width under them
+			tx = k == 3 and CARD_PAD or CARD_PAD + (k - 1) * (half + GAP)
+			w = k == 3 and IW or k == 2 and (IW - half - GAP) or half
+			ty = k == 3 and (TY - TH - GAP) or TY
+		end
+		t.x, t.y, t.w = tx, ty, w
 		t.card:Visible(on)
-		if on then t.card:Place(tx, TY, w, TH) end
+		if on then t.card:Place(tx, ty, w, TH) end
 		local best = on and x.best == true and n > 1
 		for e, g in ipairs({ { 0, 0, w, p }, { 0, -(TH - p), w, p }, { 0, 0, p, TH }, { w - p, 0, p, TH } }) do
 			local edge = t.edges[e]
-			edge:ClearAllPoints(); edge:SetPoint("TOPLEFT", tx + g[1], TY + g[2]); edge:SetSize(g[3], g[4])
+			edge:ClearAllPoints(); edge:SetPoint("TOPLEFT", tx + g[1], ty + g[2]); edge:SetSize(g[3], g[4])
 			edge:SetShown(best)
 		end
-		t.wash:ClearAllPoints(); t.wash:SetPoint("TOPLEFT", tx, TY); t.wash:SetSize(w, TH); t.wash:SetShown(best)
+		t.wash:ClearAllPoints(); t.wash:SetPoint("TOPLEFT", tx, ty); t.wash:SetSize(w, TH); t.wash:SetShown(best)
 		if best then
 			-- in today's theme colour, and BEST in the text colour that reads on it (as Primary buttons do)
 			t.wash:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.08)
@@ -645,20 +672,20 @@ function SUI.DrawCard(c, d)
 		end
 		local dim = on and x.dim
 		-- three tiles (an order) are narrow: tighter padding so the name still fits beside the amount
-		local pad, mid = n > 2 and 5 or 8, n > 2 and 4 or 8
-		t.value:ClearAllPoints(); t.value:SetPoint("TOPLEFT", tx + pad, TY - 5); t.value:SetWidth(w - 2 * pad)
+		local pad, mid = (n > 2 and not twoRows) and 5 or 8, (n > 2 and not twoRows) and 4 or 8
+		t.value:ClearAllPoints(); t.value:SetPoint("TOPLEFT", tx + pad, ty - 5); t.value:SetWidth(w - 2 * pad)
 		t.value:SetText(not on and "" or dim and x.raw and T.Color("muted", AuctionIQ.FormatMoney(x.raw)) or x.value)
 		-- the name and note take what the amount leaves
 		local lw = w - 2 * pad - math.ceil(t.value:GetStringWidth() or 0) - mid
-		t.head:ClearAllPoints(); t.head:SetPoint("TOPLEFT", tx + pad, TY - 7); t.head:SetWidth(lw)
+		t.head:ClearAllPoints(); t.head:SetPoint("TOPLEFT", tx + pad, ty - 7); t.head:SetWidth(lw)
 		t.head:SetText(on and x.head or "")
 		t.sub:SetText("") -- the details are on the tile's hover
 		if t.head.SetAlpha then t.head:SetAlpha(dim and 0.55 or 1); t.value:SetAlpha(dim and 0.55 or 1); t.sub:SetAlpha(dim and 0.55 or 1) end
 		-- BEST as a tab on the tile's top edge, at its right corner, clear of the name and amount
-		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", tx + w - 36, TY + 5); t.tagBg:SetSize(28, 10)
-		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", tx + w - 37, TY + 5); t.tag:SetWidth(30)
+		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", tx + w - 36, ty + 5); t.tagBg:SetSize(28, 10)
+		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", tx + w - 37, ty + 5); t.tag:SetWidth(30)
 		t.tagBg:SetShown(best); t.tag:SetShown(best)
-		t.hit:ClearAllPoints(); t.hit:SetPoint("TOPLEFT", tx, TY); t.hit:SetSize(w, TH)
+		t.hit:ClearAllPoints(); t.hit:SetPoint("TOPLEFT", tx, ty); t.hit:SetSize(w, TH)
 		t.hit.tip = on and x.tip or false
 		t.hit:SetShown(on and x.tip ~= nil)
 	end
@@ -974,6 +1001,8 @@ end
 
 --- The narrow window for a list of n rows: the list's card, the card under it, the footer and the
 --- window's height all follow it, so a few orders don't leave a column of empty rows.
+function SUI.NarrowCard() return cardN end
+
 function SUI.FitList(n)
 	if not (frame and SUI.tableCard and cardN) then return end
 	listRows = n
@@ -981,7 +1010,10 @@ function SUI.FitList(n)
 	SUI.tableCard:Place(GUT, LY, TWN + 10, listH)
 	local cy = LY - listH - GUT
 	cardN:ClearAllPoints(); cardN:SetPoint("TOPLEFT", GUT, cy)
-	local fy = cy - PANEL_H - GUT
+	-- an order's card has its tiles in two rows: one row taller
+	local ph = PANEL_H + (mode == "orders" and ORDER_EXTRA or 0)
+	if cardN.GetHeight and cardN:GetHeight() ~= ph then cardN:SetHeight(ph); cardN.body:SetHeight(ph); cardN.bg:Place(0, 0, NW - 2 * GUT, ph) end
+	local fy = cy - ph - GUT
 	if status and status.ClearAllPoints then status:ClearAllPoints(); status:SetPoint("TOPLEFT", GUT + 4, fy - 6) end
 	for _, b in ipairs({ SUI.footFill, SUI.footNext }) do
 		b:ClearAllPoints(); b:SetPoint("TOPRIGHT", frame, "TOPLEFT", NW - GUT, fy - 2)
@@ -1677,7 +1709,7 @@ function SUI.OrderCard(d)
 	end
 	actions[#actions + 1] = { label = "Open order", tip = "Show it in the game's order window.", run = function() AuctionIQ.Orders.Open(d.order, d.recipeID) end }
 	return { title = (d.name or "?") .. kpTag(d.kp), item = d.item or false, tiles = tiles, chips = chips, warn = warn,
-		actions = actions, noSteps = true }
+		actions = actions, noSteps = true, twoRows = true }
 end
 
 --- First crafts: is the knowledge point worth what it costs?
