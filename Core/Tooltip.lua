@@ -211,11 +211,16 @@ local function reagentShort(rg)
 	return string.format("%s%s \195\151%g", name, q, math.floor((rg.n or 0) * 10 + 0.5) / 10)
 end
 
+-- The item tooltip's gold: the game's own g s c (with the coin icons), + on gains when signed.
+local function coins(c, signed)
+	return ((signed and (c or 0) >= 0) and "+" or "") .. AuctionIQ.FormatMoney(c or 0)
+end
+
 --- Shift's breakdown of the newest scan's craft of an item, under the short form: break-even, each
 --- reagent at what it costs, what Concentration adds, and what Multicraft and Resourcefulness give
 --- back (shown off the cost, so negative). Adds nothing when the item isn't a scanned craft.
 local function breakdownLines(lines, row, acc)
-	local S = AuctionIQ.ShortMoney
+	local S = coins
 	if not (row and acc) then return end
 	local out = {}
 	local isConc = acc == row.concAccounts
@@ -242,7 +247,7 @@ end
 --- Concentration), and how it posts. One warning only when selling the reagents you hold beats
 --- crafting. Shift adds the breakdown (TooltipBreakdown).
 function AuctionIQ.TooltipShort(link, full)
-	local T, m = AuctionIQ.Theme, AuctionIQ.ShortMoney
+	local T, m = AuctionIQ.Theme, coins
 	local id = itemID(link)
 	if AuctionIQ.Unsellable(id) then
 		return { { "AuctionIQ", T.Color("muted", "bound: can't go on the AH"), nil, "accent" } }
