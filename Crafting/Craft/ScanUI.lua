@@ -28,7 +28,7 @@ local TWN = NW - 2 * GUT - 10 -- its table's width inside the card
 local STRIP_Y, STRIP_H = -32, 24
 local LY = STRIP_Y - STRIP_H - GUT -- the list card's top
 local NCARD_H = NR * H + 28
-local PANEL_H = 192 -- the card under the list
+local PANEL_H = 198 -- the card under the list
 local CY = LY - NCARD_H - GUT -- its top
 local FOOT_Y = CY - PANEL_H - GUT
 local NH = -FOOT_Y + 28
@@ -512,7 +512,7 @@ local function newCard(parent, width, height, onStep)
 	local body = CreateFrame("Frame", nil, c)
 	body:SetPoint("TOPLEFT", 0, 0); body:SetSize(width, height)
 	-- two tiles; with one craft the first takes the whole width
-	local TY, TH, GAP = -32, 44, 6
+	local TY, TH, GAP = -32, 50, 6
 	c.tiles = {}
 	for k = 1, 2 do
 		local t = { k = k }
@@ -553,8 +553,9 @@ local function newCard(parent, width, height, onStep)
 	local WY = CY0 - 20 - GAP
 	c.warnBg = body:CreateTexture(nil, "BORDER")
 	c.warnBg:SetPoint("TOPLEFT", CARD_PAD, WY); c.warnBg:SetSize(IW, 18)
-	c.warnBg:SetColorTexture(0.16, 0.13, 0.06, 1)
+	c.warnBg:SetColorTexture(0.22, 0.17, 0.06, 1)
 	c.warn = Wd.OneLine(Wd.Text(body, CARD_PAD + 7, WY - 3, IW - 14, "LEFT", "GameFontNormalSmall"))
+	c.warn:SetTextColor(0.95, 0.71, 0.23) -- amber whatever the theme colour, so it reads as a warning
 	c.note = Wd.Text(c, CARD_PAD, -32, IW, "LEFT", "GameFontDisableSmall")
 	-- Queue (with - and + beside it), and Details under it
 	local function button(label, w, h, primary)
@@ -629,11 +630,11 @@ function SUI.DrawCard(c, d)
 			t.tag:SetTextColor(on[1], on[2], on[3])
 		end
 		for i, fs in ipairs({ t.head, t.value, t.sub }) do
-			fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", tx + 8, TY - ({ 5, 17, 31 })[i]); fs:SetWidth(w - 16)
+			fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", tx + 8, TY - ({ 6, 19, 36 })[i]); fs:SetWidth(w - 16)
 		end
 		t.head:SetText(on and x.head or ""); t.value:SetText(on and x.value or ""); t.sub:SetText(on and x.sub or "")
-		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", tx + w - 34, TY - 5); t.tagBg:SetSize(28, 10)
-		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", tx + w - 35, TY - 5); t.tag:SetWidth(30)
+		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", tx + w - 34, TY - 6); t.tagBg:SetSize(28, 10)
+		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", tx + w - 35, TY - 6); t.tag:SetWidth(30)
 		t.tagBg:SetShown(best); t.tag:SetShown(best)
 		t.hit:ClearAllPoints(); t.hit:SetPoint("TOPLEFT", tx, TY); t.hit:SetSize(w, TH)
 		t.hit.tip = on and x.tip or false
@@ -647,7 +648,7 @@ function SUI.DrawCard(c, d)
 		ch.hit.tip = x and x.tip or false
 		ch.hit:SetShown(x ~= nil and x.tip ~= nil)
 	end
-	c.warn:SetText(d.warn and T.Color("gold", "! " .. d.warn) or "")
+	c.warn:SetText(d.warn or "")
 	c.warnBg:SetShown(d.warn ~= nil)
 	c.note:SetText(n == 0 and (d.note or "") or "")
 	local acts = d.actions or {}
@@ -768,7 +769,7 @@ local function build()
 	-- the table on its own dark card, as the design draws it (moved to the list showing)
 	SUI.tableCard = T.BorderCard(frame, GUT, LY, TWN + 10, NCARD_H)
 	sbWide = Wd.ScrollBar(frame, TWR + 4, -70, N * H)
-	sbNarrow = Wd.ScrollBar(frame, TWN + 4, LY - 22, NR * H)
+	sbNarrow = Wd.ScrollBar(frame, TWN + 4, LY - 22, NR * H - 16) -- its "1-12 of 13" stays inside the list's card
 	scrollBar = sbNarrow
 	SUI.scrollBar = scrollBar
 	-- Work orders and First crafts: the selected row in a side panel right of the list
@@ -1449,6 +1450,11 @@ function SUI.RecipePanel(r, n)
 	if r.profit then
 		tiles[#tiles + 1] = { head = r.concProfit and "Without" or "Profit a craft", value = money(r.profit),
 			sub = r.concProfit and "no Concentration" or "no Concentration craft for this one", best = not conc, tip = plainBook }
+	end
+	if not tiles[1] then
+		-- nothing to price (a salvage or recycle recipe, or one the scan couldn't price): say so
+		return { title = r.name or "?", item = r.item or false, tiles = tiles,
+			note = T.Color("muted", "AuctionIQ has no price for this craft. Salvage and recycle recipes aren't priced.") }
 	end
 	local function num(v, muted) return T.Color((muted or not v) and "muted" or "fg", v or "-") end
 	local chips = {
