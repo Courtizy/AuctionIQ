@@ -1367,7 +1367,7 @@ check("batch: without procs there's no spread when every item sells at a fixed p
 AuctionIQ.AdvisorUI.Render(res)
 run('for i, r in ipairs(AuctionIQ.AdvisorUI.Current().rows) do if r.recommended then AuctionIQ.AdvisorUI.RowClick(i) end end')
 check("advisor: the break-even chart pane", AuctionIQ.AdvisorUI.SetPane("chart") == "chart"
-      and any("No Conc Q2: break-even 223g, 26% below est." in plain(x) for x in AuctionIQ.AdvisorUI.RenderPane().values()))
+      and any("No Concentrate: break-even 223g, 26% below est." in plain(x) for x in AuctionIQ.AdvisorUI.RenderPane().values()))
 bl = [plain(x) for x in AuctionIQ.AdvisorUI.SetPane("batch") and AuctionIQ.AdvisorUI.RenderPane().values()]
 check("advisor: Analyze batch leads with how many to make, then half, that and double", len(bl) == 7 and bl[0].startswith("Make 50: ")
       and "at risk if it sells slowly" in bl[0] and "Left after a week: " in bl[0] and bl[1].startswith("More than 50 ")
@@ -3863,6 +3863,9 @@ dd = L.eval("AuctionIQ.ScanUI.lastDetails")
 check("details: break-even chart, price check, will it sell and what drives the cost, for the picked recipe",
       dd is not None and dd.chart is not None and len(list(dd.chartLines.values())) >= 1 and dd.price.verdict and dd.sell.verdict
       and len(list(dd.sell.rows.values())) >= 3 and len(list(dd.cost.rows.values())) >= 1 and "%" in plain(dd.cost.verdict))
+prl = [plain(r[1]) for r in dd.price.rows.values()]
+check("details price check: Today, then the average, then Lowest listing, nothing else",
+      len(prl) >= 1 and prl[0] == "Today" and all(x in ("Today", "7-day average", "Market value", "Lowest listing") for x in prl))
 check("details: the reagents are ranked by their share of the cost", all("%" in plain(r[2]) for r in dd.cost.rows.values()))
 check("details: showing while on", AuctionIQ.ScanUI.DetailsShown())
 hov = L.eval("(function() local ch = AuctionIQ.ScanUI.DetailsChart(); local pl = ch.plot; return AuctionIQ.AdvisorUI.ChartHover(ch, pl.x0 + pl.X(1)) end)()")

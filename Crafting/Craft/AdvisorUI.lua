@@ -479,9 +479,9 @@ function AUI.ChartData(result, steps)
 		if parts and r.price and r.price > 0 then table.insert(series, { r = r, parts = parts, label = label, color = color, be = r.breakEven, estimate = r.price }) end
 	end
 	-- both crafts, always: the Concentration one even when it doesn't pay
-	if result.best then add(result.best, string.format("No Conc Q%d", result.best.quality), "accent") end
+	if result.best then add(result.best, "No Concentrate", "accent") end
 	local conc = result.bestConc or result.anyConc
-	if conc then add(conc, string.format("Conc Q%d", conc.quality), "ok") end
+	if conc then add(conc, "Concentrate", "ok") end
 	if #series == 0 then return nil end
 	local lo, hi = 0.5, 1.3
 	for _, s in ipairs(series) do if s.be and s.be.factor < lo + 0.1 then lo = math.max(0, s.be.factor - 0.1) end end
@@ -505,7 +505,7 @@ function AUI.ChartLines(data)
 	local out = {}
 	for _, s in ipairs(data and data.series or {}) do
 		local be = s.be
-		-- "No Conc Q1: break-even 19g 93s, 89% above est." (the estimate is in Price check)
+		-- "No Concentrate: break-even 19g 93s, 89% above est." (the estimate is in Price check)
 		table.insert(out, T.Color(s.color, s.label) .. ": " .. (be and ("break-even " .. M(be.price) .. ", "
 			.. (be.cushion >= 0 and (pctText(be.cushion) .. " below") or (pctText(-be.cushion) .. " above")) .. " est.")
 			or "no break-even"))
@@ -1549,16 +1549,28 @@ function AUI.Details(n, scan)
 	local mk = item and AuctionIQ.Prices.MarketAny and AuctionIQ.Prices.MarketAny(item)
 	local scanned = item and AuctionIQ.Scans and AuctionIQ.Scans.Get(item)
 	local pr = {}
-	if mk and mk.market then pr[#pr + 1] = { "Today, your realm", M(mk.market) } end
-	if mk and mk.avg7 then pr[#pr + 1] = { string.format("Normal, %d-day average", mk.avgDays or 7), M(mk.avg7) } end
-	if mk and mk.region then pr[#pr + 1] = { "Region average", M(mk.region) } end
-	if scanned and scanned.min then pr[#pr + 1] = { "Lowest listing", M(scanned.min),
-		tip = { { "Lowest listing" }, { mut("From your last AH scan, " .. (AuctionIQ.Scans.Age and AuctionIQ.Scans.Age(scanned.age) or "?") .. " old.") } } } end
-	local ch = mk and mk.change7
+	-- Today, 7-day average, Lowest listing: from your AH scans when you have them, else TSM's
+	-- (TSM has no 7-day figure: its market value, a two-week weighted average, stands in, named so)
+	local scanAge = scanned and AuctionIQ.Scans.Age and AuctionIQ.Scans.Age(scanned.age) or "?"
+	local P = AuctionIQ.Prices
+	local today = scanned and scanned.market or item and P.Raw and P.Raw("dbrecent", item) or mk and mk.market
+	local avg, avgLabel, avgTip = nil, "7-day average", nil
+	if scanned and scanned.avg7 then
+		avg, avgTip = scanned.avg7, "Your AH scans over the last 7 days."
+	elseif item and P.Raw and P.Raw("dbmarket", item) then
+		avg, avgLabel, avgTip = P.Raw("dbmarket", item), "Market value", "TSM's market value: a weighted average of about two weeks. Scan the AH for a 7-day average of your own."
+	end
+	local low = scanned and scanned.min or item and P.Raw and P.Raw("dbminbuyout", item)
+	if today then pr[#pr + 1] = { "Today", M(today), tip = { { "Today" }, { mut(scanned and scanned.market and ("Your last AH scan, " .. scanAge .. " old.") or "TSM's most recent price.") } } } end
+	if avg then pr[#pr + 1] = { avgLabel, M(avg), tip = { { avgLabel }, { mut(avgTip) } } } end
+	if low then pr[#pr + 1] = { "Lowest listing", M(low), tip = { { "Lowest listing" },
+		{ mut(scanned and scanned.min and ("Your last AH scan, " .. scanAge .. " old.") or "TSM's last scan of your realm.") } } } end
+	-- the verdict: today against the average shown
+	local ch = today and avg and avg > 0 and (today / avg - 1) or nil
 	local pv = not ch and mut("No average price yet.")
-		or ch >= 0.1 and T.Color("ok", string.format("%d%% above normal: a good time to sell.", math.floor(ch * 100 + 0.5)))
-		or ch <= -0.1 and T.Color("bad", string.format("%d%% below normal: crafting now locks in a low price.", math.floor(-ch * 100 + 0.5)))
-		or T.Color("fg", "About its normal price.")
+		or ch >= 0.1 and T.Color("ok", string.format("%d%% above average: a good time to sell.", math.floor(ch * 100 + 0.5)))
+		or ch <= -0.1 and T.Color("bad", string.format("%d%% below average: crafting now locks in a low price.", math.floor(-ch * 100 + 0.5)))
+		or T.Color("fg", "About its average price.")
 	out.price = { verdict = pv, rows = pr }
 	-- 2. will it sell: the region's daily sales against what's listed plus what you'd make
 	local per = item and AuctionIQ.Advisor.SoldPerDay and AuctionIQ.Advisor.SoldPerDay(item)
