@@ -3864,8 +3864,8 @@ check("details: break-even chart, price check, will it sell and what drives the 
       dd is not None and dd.chart is not None and len(list(dd.chartLines.values())) >= 1 and dd.price.verdict and dd.sell.verdict
       and len(list(dd.sell.rows.values())) >= 3 and len(list(dd.cost.rows.values())) >= 1 and "%" in plain(dd.cost.verdict))
 prl = [plain(r[1]) for r in dd.price.rows.values()]
-check("details price check: Today, then the average, then Lowest listing, nothing else",
-      len(prl) >= 1 and prl[0] == "Today" and all(x in ("Today", "7-day average", "Market value", "Lowest listing") for x in prl))
+check("details price check: Today, the N-day Average, Region Average, Lowest Listing",
+      len(prl) >= 1 and prl[0] == "Today" and all(x in ("Today", "7-day Average", "60-day Average", "Region Average", "Lowest Listing") for x in prl))
 check("details: the reagents are ranked by their share of the cost", all("%" in plain(r[2]) for r in dd.cost.rows.values()))
 check("details: showing while on", AuctionIQ.ScanUI.DetailsShown())
 hov = L.eval("(function() local ch = AuctionIQ.ScanUI.DetailsChart(); local pl = ch.plot; return AuctionIQ.AdvisorUI.ChartHover(ch, pl.x0 + pl.X(1)) end)()")

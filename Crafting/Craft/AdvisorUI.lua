@@ -1549,24 +1549,13 @@ function AUI.Details(n, scan)
 	local mk = item and AuctionIQ.Prices.MarketAny and AuctionIQ.Prices.MarketAny(item)
 	local scanned = item and AuctionIQ.Scans and AuctionIQ.Scans.Get(item)
 	local pr = {}
-	-- Today, 7-day average, Lowest listing: from your AH scans when you have them, else TSM's
-	-- (TSM has no 7-day figure: its market value, a two-week weighted average, stands in, named so)
-	local scanAge = scanned and AuctionIQ.Scans.Age and AuctionIQ.Scans.Age(scanned.age) or "?"
-	local P = AuctionIQ.Prices
-	local today = scanned and scanned.market or item and P.Raw and P.Raw("dbrecent", item) or mk and mk.market
-	local avg, avgLabel, avgTip = nil, "7-day average", nil
-	if scanned and scanned.avg7 then
-		avg, avgTip = scanned.avg7, "Your AH scans over the last 7 days."
-	elseif item and P.Raw and P.Raw("dbmarket", item) then
-		avg, avgLabel, avgTip = P.Raw("dbmarket", item), "Market value", "TSM's market value: a weighted average of about two weeks. Scan the AH for a 7-day average of your own."
-	end
-	local low = scanned and scanned.min or item and P.Raw and P.Raw("dbminbuyout", item)
-	if today then pr[#pr + 1] = { "Today", M(today), tip = { { "Today" }, { mut(scanned and scanned.market and ("Your last AH scan, " .. scanAge .. " old.") or "TSM's most recent price.") } } } end
-	if avg then pr[#pr + 1] = { avgLabel, M(avg), tip = { { avgLabel }, { mut(avgTip) } } } end
-	if low then pr[#pr + 1] = { "Lowest listing", M(low), tip = { { "Lowest listing" },
-		{ mut(scanned and scanned.min and ("Your last AH scan, " .. scanAge .. " old.") or "TSM's last scan of your realm.") } } } end
-	-- the verdict: today against the average shown
-	local ch = today and avg and avg > 0 and (today / avg - 1) or nil
+	if mk and mk.market then pr[#pr + 1] = { "Today", M(mk.market) } end
+	-- your AH scans give a 7-day average; from TSM it's the 60-day historical price, named so
+	if mk and mk.avg7 then pr[#pr + 1] = { string.format("%d-day Average", mk.avgDays or 7), M(mk.avg7) } end
+	if mk and mk.region then pr[#pr + 1] = { "Region Average", M(mk.region) } end
+	if scanned and scanned.min then pr[#pr + 1] = { "Lowest Listing", M(scanned.min),
+		tip = { { "Lowest Listing" }, { mut("From your last AH scan, " .. (AuctionIQ.Scans.Age and AuctionIQ.Scans.Age(scanned.age) or "?") .. " old.") } } } end
+	local ch = mk and mk.change7
 	local pv = not ch and mut("No average price yet.")
 		or ch >= 0.1 and T.Color("ok", string.format("%d%% above average: a good time to sell.", math.floor(ch * 100 + 0.5)))
 		or ch <= -0.1 and T.Color("bad", string.format("%d%% below average: crafting now locks in a low price.", math.floor(-ch * 100 + 0.5)))
