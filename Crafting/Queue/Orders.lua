@@ -135,18 +135,30 @@ AuctionIQ.On("CRAFTINGORDERS_CAN_REQUEST", function() canRequest = true end)
 O.seen = {}       -- [id as text] = when the game last listed it
 O.STALE = 10 * 60 -- an order not seen in the game's list for this long isn't treated as available
 
-local function remember(orders, into)
+-- Orders turned in: the game goes on answering the finished order as your claimed (crafted) one
+-- for a while after it says yes, which put it back on the list until the next fetch came in. Such
+-- a copy is left out for GONE_SECS after the game confirms, or until a fetch comes back.
+O.gone = {}       -- [id as text] = when it was turned in
+O.GONE_SECS = 120
+local function remember(orders, into, claimed)
 	local now = time()
 	into = into or O.cache
 	for _, o in ipairs(orders or {}) do
-		if o.orderID then into[tostring(o.orderID)] = o; O.seen[tostring(o.orderID)] = now end
+		local k = o.orderID and tostring(o.orderID)
+		local g = k and O.gone[k]
+		if g and now - g >= O.GONE_SECS then O.gone[k], g = nil, nil end
+		local stale = g and (claimed or o.isFulfillable)
+		if k and not stale then into[k] = o; O.seen[k] = now end
 	end
 end
 
---- Drop an order from the list (it was fulfilled, or the game says it's gone).
-function O.Forget(id)
+--- Drop an order from the list (it was fulfilled, or the game says it's gone). gone: it was turned
+--- in, so the game's lists still showing it for a while don't bring it back.
+function O.Forget(id, gone)
 	if id == nil then return end
-	O.cache[tostring(id)], O.seen[tostring(id)] = nil, nil
+	local k = tostring(id)
+	O.cache[k], O.seen[k] = nil, nil
+	if gone then O.gone[k] = time() end
 end
 
 --- Every order known: the last fetch, what the game lists now, and your claimed order.
@@ -154,7 +166,7 @@ function O.All()
 	local co = C_CraftingOrders
 	if co and co.GetCrafterOrders then remember(co.GetCrafterOrders()) end
 	local claimed = co and co.GetClaimedOrder and co.GetClaimedOrder()
-	if claimed then remember({ claimed }) end
+	if claimed then remember({ claimed }, nil, true) end
 	local out = {}
 	for _, o in pairs(O.cache) do table.insert(out, o) end
 	table.sort(out, function(a, b) return tostring(a.orderID) < tostring(b.orderID) end)
@@ -236,8 +248,10 @@ function O.Fetch(onDone)
 			if got then
 				local co2 = C_CraftingOrders
 				local claimed = co2 and co2.GetClaimedOrder and co2.GetClaimedOrder()
-				if claimed then remember({ claimed }, fresh) end
+				if claimed then remember({ claimed }, fresh, true) end
 				O.cache = fresh
+				-- the game's own answer after the turn-in: what it lists now is current
+				if all then O.gone = {} end
 				-- every kind came back: what isn't listed now is gone, so the queue can catch up
 				if all and AuctionIQ.Queue and AuctionIQ.Queue.Reconcile then AuctionIQ.Queue.Reconcile(fresh, prof) end
 			end

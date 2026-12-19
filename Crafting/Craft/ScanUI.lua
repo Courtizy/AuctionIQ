@@ -1713,6 +1713,7 @@ AuctionIQ.On("TRADE_SKILL_DATA_SOURCE_CHANGED", expansionChanged)
 -- that mix). Held-reagent Concentration crafts per recipe, worked out once and kept until your bags or
 -- Concentration change: { [recipeID] = max }. false when there's none.
 local heldCache, heldConc, heldPending, heldGen = {}, nil, {}, 0
+local bagsAt = -1 -- GetTime() of the last bag change
 local heldRedraw
 
 -- Working out the craft with your own reagents is a full advisor analysis of the recipe, which can
@@ -1733,7 +1734,7 @@ end
 function SUI.HeldMax(recipeID, concNow)
 	local A = AuctionIQ.AdvisorUI
 	local res = A and A.Current and A.Current()
-	if res and res.recipeID == recipeID and res.rows then
+	if res and res.recipeID == recipeID and res.rows and (res.drawnAt or 0) >= bagsAt then
 		for _, x in ipairs(res.rows) do
 			if x.fromBags then return x.max end
 		end
@@ -1768,7 +1769,7 @@ function SUI.HeldMax(recipeID, concNow)
 	end)
 	return nil
 end
-AuctionIQ.On("BAG_UPDATE_DELAYED", function() heldCache, heldPending, heldGen = {}, {}, heldGen + 1 end)
+AuctionIQ.On("BAG_UPDATE_DELAYED", function() heldCache, heldPending, heldGen = {}, {}, heldGen + 1; bagsAt = GetTime and GetTime() or 0 end)
 
 function SUI.DetailsChart() return details and details.chart end
 

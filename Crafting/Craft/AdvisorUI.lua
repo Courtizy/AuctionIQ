@@ -318,6 +318,9 @@ function AUI.Render(result, reason)
 		for _, fs in ipairs(r.cells) do fs:SetText("") end
 	end
 	shown = result
+	-- when it was drawn: the Scan list trusts its "with your own reagents" count only if no bag
+	-- change came after (a craft spends the reagents it counted)
+	if type(result) == "table" then result.drawnAt = GetTime and GetTime() or 0 end
 	if not result then
 		panel.recipe:SetText(T.Color("muted", reason or "Select a recipe."))
 		notes:SetText("")

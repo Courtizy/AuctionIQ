@@ -3601,6 +3601,58 @@ nw = L.eval("""(function()
 end)()""")
 check("orders: new orders past the budget show their name with numbers to come, and all are worked out on the next frames",
       nw.pending == nw.n - 1 and nw.named and nw.after == 0)
+# a turned-in order leaves the list at once, though the game lists it for a while yet
+gone = L.eval("""(function()
+  local O = AuctionIQ.Orders
+  local keepCache, keepSeen = {}, {}
+  for k, v in pairs(O.cache) do keepCache[k] = v end
+  for k, v in pairs(O.seen) do keepSeen[k] = v end
+  local all = O.All()
+  local id = all[1] and all[1].orderID
+  local before = #all
+  -- the game still answers the turned-in order as your claimed one, crafted
+  local keepClaimed = C_CraftingOrders.GetClaimedOrder
+  local copy = {}; for k, v in pairs(all[1]) do copy[k] = v end
+  copy.isFulfillable = true
+  C_CraftingOrders.GetClaimedOrder = function() return copy end
+  local keepGet = C_CraftingOrders.GetCrafterOrders
+  C_CraftingOrders.GetCrafterOrders = function() return {} end
+  O.Forget(id, true)
+  local listed = false
+  for _, o in ipairs(O.All()) do if tostring(o.orderID) == tostring(id) then listed = true end end
+  local inList = false
+  for _, d in ipairs(O.List(true)) do if tostring(d.orderID) == tostring(id) then inList = true end end
+  local keepNow = STUB.now
+  STUB.now = STUB.now + O.GONE_SECS + 1
+  local back = false
+  for _, o in ipairs(O.All()) do if tostring(o.orderID) == tostring(id) then back = true end end
+  STUB.now = keepNow
+  C_CraftingOrders.GetClaimedOrder, C_CraftingOrders.GetCrafterOrders = keepClaimed, keepGet
+  O.cache, O.seen, O.gone = keepCache, keepSeen, {}
+  O.Invalidate()
+  return { before = before, listed = listed, inList = inList, back = back }
+end)()""")
+check("orders: a turned-in order is off the list at once, though the game still answers it as your claimed order",
+      gone.before > 0 and not gone.listed and not gone.inList)
+check("orders: and after a couple of minutes the game's answer counts again", gone.back)
+# the Scan list's "with your own reagents" count for the recipe on the craft card: the card's own
+# count while it's current, worked out again once a craft has spent the reagents it counted
+hm = L.eval("""(function()
+  local A, SUI = AuctionIQ.AdvisorUI, AuctionIQ.ScanUI
+  local keepCur, keepT = A.Current, STUB.gametime
+  local card = { recipeID = 10, rows = { { fromBags = true, max = 5 } } }
+  A.Current = function() return card end
+  STUB.gametime = 100; card.drawnAt = 100
+  STUB.Fire("BAG_UPDATE_DELAYED")
+  local fresh = SUI.HeldMax(10, 500)
+  STUB.gametime = 110; STUB.Fire("BAG_UPDATE_DELAYED")
+  local stale = SUI.HeldMax(10, 500)
+  A.Current, STUB.gametime = keepCur, keepT
+  STUB.RunTimers()
+  return { fresh = fresh, stale = stale }
+end)()""")
+check("scan list: the craft card's own-reagents count is used while it's current", hm.fresh == 5)
+check("scan list: after a craft it isn't, so the list's Max drops with your reagents", hm.stale != 5)
 run("AuctionIQ.Orders.Analyze = STUB.oldAnalyze; AuctionIQ.Orders.MAX_AGE = -1")
 run("AuctionIQ.ScanUI.SortBy('from')")
 srt = list(AuctionIQ.ScanUI.Refresh().values())
