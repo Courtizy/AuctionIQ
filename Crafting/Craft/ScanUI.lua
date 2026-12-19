@@ -28,7 +28,7 @@ local TWN = NW - 2 * GUT - 10 -- its table's width inside the card
 local STRIP_Y, STRIP_H = -32, 24
 local LY = STRIP_Y - STRIP_H - GUT -- the list card's top
 local NCARD_H = NR * H + 28
-local PANEL_H = 198 -- the card under the list
+local PANEL_H = 186 -- the card under the list
 local CY = LY - NCARD_H - GUT -- its top
 local FOOT_Y = CY - PANEL_H - GUT
 local NH = -FOOT_Y + 28
@@ -519,7 +519,8 @@ local function newCard(parent, width, height, onStep)
 	local body = CreateFrame("Frame", nil, c)
 	body:SetPoint("TOPLEFT", 0, 0); body:SetSize(width, height)
 	-- two tiles; with one craft the first takes the whole width
-	local TY, TH, GAP = -32, 50, 6
+	-- each tile: its name over its note on the left, the amount on the right between them
+	local TY, TH, GAP = -32, 38, 6
 	c.tiles = {}
 	for k = 1, 2 do
 		local t = { k = k }
@@ -533,7 +534,7 @@ local function newCard(parent, width, height, onStep)
 		end
 		t.wash = body:CreateTexture(nil, "BORDER")
 		t.head = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontDisableSmall"))
-		t.value = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontHighlight"))
+		t.value = Wd.OneLine(Wd.Text(body, 0, 0, 100, "RIGHT", "GameFontHighlight"))
 		T.TitleFont(t.value, 13, "bold")
 		t.sub = Wd.OneLine(Wd.Text(body, 0, 0, 100, "LEFT", "GameFontDisableSmall"))
 		t.tagBg = body:CreateTexture(nil, "ARTWORK")
@@ -636,16 +637,20 @@ function SUI.DrawCard(c, d)
 			local on = T.OnAccent(T.accent)
 			t.tag:SetTextColor(on[1], on[2], on[3])
 		end
-		for i, fs in ipairs({ t.head, t.value, t.sub }) do
-			fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", tx + 8, TY - ({ 6, 19, 36 })[i]); fs:SetWidth(w - 16)
-		end
 		local dim = on and x.dim
-		t.head:SetText(on and x.head or "")
+		t.value:ClearAllPoints(); t.value:SetPoint("TOPLEFT", tx + 8, TY - 13); t.value:SetWidth(w - 16)
 		t.value:SetText(not on and "" or dim and x.raw and T.Color("muted", AuctionIQ.FormatMoney(x.raw)) or x.value)
+		-- the name and note take what the amount leaves
+		local lw = w - 16 - math.ceil(t.value:GetStringWidth() or 0) - 8
+		t.head:ClearAllPoints(); t.head:SetPoint("TOPLEFT", tx + 8, TY - 7); t.head:SetWidth(lw)
+		t.sub:ClearAllPoints(); t.sub:SetPoint("TOPLEFT", tx + 8, TY - 22); t.sub:SetWidth(lw)
+		t.head:SetText(on and x.head or "")
 		t.sub:SetText(on and x.sub or "")
 		if t.head.SetAlpha then t.head:SetAlpha(dim and 0.55 or 1); t.value:SetAlpha(dim and 0.55 or 1); t.sub:SetAlpha(dim and 0.55 or 1) end
-		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", tx + w - 34, TY - 6); t.tagBg:SetSize(28, 10)
-		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", tx + w - 35, TY - 6); t.tag:SetWidth(30)
+		-- BEST right after the name (the amount has the right side)
+		local hx = tx + 8 + math.min(lw - 34, math.ceil(t.head:GetStringWidth() or 0)) + 6
+		t.tagBg:ClearAllPoints(); t.tagBg:SetPoint("TOPLEFT", hx, TY - 7); t.tagBg:SetSize(28, 10)
+		t.tag:ClearAllPoints(); t.tag:SetPoint("TOPLEFT", hx - 1, TY - 7); t.tag:SetWidth(30)
 		t.tagBg:SetShown(best); t.tag:SetShown(best)
 		t.hit:ClearAllPoints(); t.hit:SetPoint("TOPLEFT", tx, TY); t.hit:SetSize(w, TH)
 		t.hit.tip = on and x.tip or false
@@ -1479,11 +1484,13 @@ function SUI.RecipePanel(r, n)
 		local diff = r.profit and (cProfit - r.profit)
 		local sub
 		if short then
-			sub = string.format("needs %d, you have %d", need, have)
+			sub = string.format("need %d, have %d", need, have)
 		else
 			sub = diff and (diff > 0 and ("+" .. S(diff) .. " more") or (S(-diff) .. " less")) or "Concentration only"
 			-- what a point is worth: over the plain craft, or over not crafting when there's only this one
-			if pays and r.gainPerPoint and (not diff or diff > 0) then sub = sub .. " · " .. S(r.gainPerPoint) .. " a point" end
+			if pays and r.gainPerPoint and (not diff or diff > 0) then
+				sub = (diff and ("+" .. S(diff)) or sub) .. " · " .. S(r.gainPerPoint) .. " a point"
+			end
 		end
 		-- greyed when you haven't the Concentration for it, or it doesn't pay
 		tiles[#tiles + 1] = { head = "Conc " .. ci .. (pts and string.format(" %d pts", pts) or ""), value = money(cProfit),

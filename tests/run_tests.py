@@ -2414,7 +2414,7 @@ bp = L.eval("""(function() local S = AuctionIQ.ScanUI
 check("craft list: Profit is the plain craft's when you haven't the Concentration now, the Conc craft's when you have",
       bp[1] == 20000 and bp[2] == 50000)
 check("craft card: not enough Concentration now greys its tile, says what it needs, and Without Conc is the pick",
-      cc.shDim and "needs 80, you have 40" in plain(cc.shSub) and cc.shBest)
+      cc.shDim and "need 80, have 40" in plain(cc.shSub) and cc.shBest)
 np = AuctionIQ.ScanUI.RecipePanel(L.eval("{ name = 'Recycle Potions', recipeID = 2 }"), 1)
 check("scan card: a craft with no price says so, with no chips or Queue",
       np is not None and len(list(np.tiles.values())) == 0 and "no price" in plain(np.note) and np.chips is None and np.actions is None)
