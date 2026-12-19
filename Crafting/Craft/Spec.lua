@@ -1,5 +1,5 @@
 -- Specialization trees: reads the ranks you have, works out what each node gives a recipe (from the
--- node data in Professions/AuctionIQ_<Profession>/Spec.lua, built from Blizzard's game tables), and the stats your ranks give each recipe.
+-- node data in Crafting/Specs/<Profession>.lua, built from Blizzard's game tables), and the stats your ranks give each recipe.
 local _, AuctionIQ = ...
 
 local S = {}
@@ -11,34 +11,33 @@ local STAT_KEYS = { skill = "skill", multicraft = "multicraft", resourcefulness 
 local EXTRA_KEYS = { additionalitemscraftedwithmulticraft = "mcExtra", reagentssavedfromresourcefulness = "resExtra",
 	ingenuityrefundincrease = "refundExtra", reduceconcentrationcost = "concReduce" }
 
-function S.Data(professionID) return AuctionIQ.SpecData and AuctionIQ.SpecData[professionID] end
+-- Each profession's tree is in Crafting/Specs/<Profession>.lua (and Enchanting's scrolls in
+-- Crafting/Specs/EnchantScrolls.lua), written as a function that builds the tables. A tree is built
+-- the first time it's asked for, so a character only pays for the professions it opens.
+AuctionIQ.SpecData = AuctionIQ.SpecData or {}
 
--- Each profession's tree (and Enchanting's scrolls) is its own addon, AuctionIQ_<Profession>, loaded
--- on demand: only the professions this character has are loaded.
-S.ADDONS = { [171] = "Alchemy", [164] = "Blacksmithing", [333] = "Enchanting", [202] = "Engineering",
-	[773] = "Inscription", [755] = "Jewelcrafting", [165] = "Leatherworking", [197] = "Tailoring" }
-S.loaded = {}
-
---- Load the data addons for this character's professions. Returns the names loaded now.
-function S.LoadData()
-	local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
-	if not (load and GetProfessions and GetProfessionInfo) then return {} end
-	local out = {}
-	local slots = { GetProfessions() }
-	for k = 1, select("#", GetProfessions()) do
-		local i = slots[k]
-		local line = i and select(7, GetProfessionInfo(i))
-		local name = line and S.ADDONS[line]
-		if name and not S.loaded[name] then
-			local ok, loaded = pcall(load, "AuctionIQ_" .. name)
-			if ok and loaded then S.loaded[name] = true; out[#out + 1] = name end
-		end
-	end
-	return out
+--- The profession's tree data, built on first use. nil for a profession with no specializations.
+function S.Data(professionID)
+	local data = AuctionIQ.SpecData[professionID]
+	if data then return data end
+	local src = AuctionIQ.SpecSource and AuctionIQ.SpecSource[professionID]
+	if not src then return nil end
+	data = AuctionIQ.Measure("spec.build", src)
+	AuctionIQ.SpecData[professionID] = data
+	AuctionIQ.SpecSource[professionID] = nil -- let the builder (and its constants) be collected
+	return data
 end
-AuctionIQ.On("PLAYER_LOGIN", function() S.LoadData() end)
-AuctionIQ.On("SKILL_LINES_CHANGED", function() S.LoadData() end)
-AuctionIQ.On("TRADE_SKILL_SHOW", function() S.LoadData() end)
+
+--- Each enchant's scroll item per quality, keyed by craftingDataID, built on first use.
+function S.Scrolls()
+	local t = AuctionIQ.EnchantScrolls
+	if t then return t end
+	local src = AuctionIQ.EnchantScrollSource
+	if not src then return nil end
+	t = AuctionIQ.Measure("spec.scrolls", src)
+	AuctionIQ.EnchantScrolls, AuctionIQ.EnchantScrollSource = t, nil
+	return t
+end
 
 local function nodeName(configID, nodeID)
 	local ok, info = pcall(C_Traits.GetNodeInfo, configID, nodeID)
@@ -118,7 +117,7 @@ local NO_RANKS = {}
 
 --- RecipeStats at the tree's current ranks, cached by tree. Shared: read it, don't change it.
 function S.CurrentStats(professionID, tree, recipeID)
-	-- no tree, or its profession's data not loaded yet: nothing to keep (the answer would change)
+	-- no tree, or no data for its profession: nothing to keep
 	if not (tree and S.Data(professionID)) then return S.RecipeStats(professionID, tree, NO_RANKS, recipeID) end
 	local byRecipe = current[tree]
 	if not byRecipe or byRecipe.prof ~= professionID then

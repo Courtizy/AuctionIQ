@@ -6,8 +6,20 @@ Plain Lua, no libraries. The folders follow the tabs: `Dashboard` (the Overview 
 scans, specializations) and `Queue` (queue, work orders, shopping, cooldowns); and `Accounting` (statements,
 ledger, craft results, performance) with `Markets` (trends, risk, posting, groups and stock targets). `Core` (startup,
 settings, theme, windows, cleanup, where each view is filed) and `Data` (prices, TSM ledger, forecasts,
-statistics) sit underneath them. `Professions` holds one load-on-demand addon per profession
-(`AuctionIQ_Alchemy` and so on) with its specialization data, which the craft advisor reads for your stats.
+statistics) sit underneath them. `Crafting/Specs` holds each profession's specialization data (and
+Enchanting's scrolls), which the craft advisor reads for your stats. Each file is a function that builds
+its tables, run the first time `AuctionIQ.Spec.Data` asks for that profession, so a character only builds
+the trees of the professions it opens.
+
+**Specialization data:** `Crafting/Specs/<Profession>.lua` (specialization nodes, perks and the recipes
+each one applies to, for all eight Midnight crafting professions) are built by `tools/build_specs.py`
+from Blizzard's own game tables (DB2), as [wago.tools](https://wago.tools) publishes them. It downloads
+the tables it reads into `tools/db2/` (not kept in git). `Data/ConcentrationCurves.lua` and
+`Crafting/Specs/EnchantScrolls.lua` are built by `tools/build_crafting_data.py` from the same tables
+(`CraftingData`, `CraftingDifficulty` and `CurvePoint` for the curves, `CraftingDataEnchantQuality`
+for the scrolls). Refresh both after a patch (add `--offline` to rebuild from the saved tables). The
+game's API can't stand in for these: it reports your stats at your current ranks, but not which perks
+add Multicraft items or Resourcefulness savings to which recipe, or an enchant's scroll item.
 
 **Tests:** `python3 tests/run_tests.py` (needs `pip install lupa`) runs the addon in a stubbed WoW
 environment, on every pull request.

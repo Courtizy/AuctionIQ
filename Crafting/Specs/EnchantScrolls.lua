@@ -2,8 +2,9 @@
 -- Enchanting: each enchant's scroll item per quality, keyed by the recipe's craftingDataID
 -- (C_TradeSkillUI.GetCraftingOperationInfo). The game gives no output item for an enchant; its
 -- CraftingDataEnchantQuality table lists the scroll at each rank.
-local AuctionIQ = AuctionIQ
-AuctionIQ.EnchantScrolls = {
+-- Built the first time AuctionIQ.Spec.Scrolls asks.
+local _, AuctionIQ = ...
+AuctionIQ.EnchantScrollSource = function() return {
 [632]={198677,198678,198679},
 [728]={199957,199999,200041},
 [731]={199958,200000,200042},
@@ -152,4 +153,4 @@ AuctionIQ.EnchantScrolls = {
 [3836]={244028,244029},
 [3837]={244030,244031},
 [8820]={273071,273072},
-}
+} end

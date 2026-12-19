@@ -59,7 +59,7 @@ AuctionIQ estimates sales pace from days you had an item listed and uses regiona
 <details>
 <summary>Source ZIP installation</summary>
 
-Rename the extracted root folder to `AuctionIQ`. Move the profession addons from `AuctionIQ\Professions` into `AddOns` alongside it. See the [package manifest](https://github.com/Courtizy/AuctionIQ/blob/main/.pkgmeta) for the release folder layout.
+Rename the extracted root folder to `AuctionIQ`. If you have the old profession folders (`AuctionIQ_Alchemy` and so on) in `AddOns`, delete them: their data is part of `AuctionIQ` now. See the [package manifest](https://github.com/Courtizy/AuctionIQ/blob/main/.pkgmeta) for the release folder layout.
 
 </details>
 

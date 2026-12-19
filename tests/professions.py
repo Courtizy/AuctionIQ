@@ -3,10 +3,14 @@
 # Run from run_tests.py (shares L, check).
 
 # the real data files, loaded fresh: earlier tests swap in small fixture trees
+SPEC_FILES = [ROOT / "Crafting/Specs" / (n + ".lua") for n in
+              ("Alchemy", "Blacksmithing", "Enchanting", "Engineering", "Inscription", "Jewelcrafting", "Leatherworking", "Tailoring")]
 fresh = L.eval("{ }")
-for f in sorted((ROOT / "Professions").glob("AuctionIQ_*/Spec.lua")):
-    L.eval("function(src, name, ns) local old = AuctionIQ; AuctionIQ = ns; assert(loadstring(src, name))(); AuctionIQ = old end")(f.read_text(), f.parent.name, fresh)
-L.globals().STUB.freshSpec = fresh.SpecData
+for f in SPEC_FILES:
+    L.eval("function(src, name, ns) assert(loadstring(src, name))('AuctionIQ', ns) end")(f.read_text(), f.name, fresh)
+L.globals().STUB.freshSpec = L.eval("""function(ns) local out = {}
+  for line, build in pairs(ns.SpecSource) do out[line] = build() end
+  return out end""")(fresh)
 pf = L.eval("""(function()
   local out = {}
   local realData = AuctionIQ.SpecData
@@ -66,7 +70,7 @@ check("professions: a full tree adds skill to some recipe in every profession", 
 # Enchant scroll table: two or three ranks per enchant, all distinct item IDs
 es = L.eval("""(function()
   local n, bad, dup = 0, 0, 0
-  for cd, q in pairs(AuctionIQ.EnchantScrolls or {}) do
+  for cd, q in pairs(AuctionIQ.Spec.Scrolls() or {}) do
     n = n + 1
     if #q < 1 or #q > 3 then bad = bad + 1 end
     local ids = {}
@@ -170,15 +174,23 @@ check("theme: at UI scales 0.53, 0.64, 0.71 and 1.0 (and a resized window) every
       all(c.panels > 0 and c.off == 0 for c in px.values()))
 check("theme: the advisor and the tab strip sit on whole screen pixels per unit at every UI scale", all(c.whole for c in px.values()))
 
-# Data addons: only this character's professions load (the stub character has Alchemy, Enchanting
-# and Cooking), each from its own AuctionIQ_<Profession> folder
-la = L.eval("STUB.addonsLoaded or {}")
-check("data addons: only the professions you have load (Alchemy and Enchanting here, not Tailoring)",
-      la["AuctionIQ_Alchemy"] and la["AuctionIQ_Enchanting"] and not la["AuctionIQ_Tailoring"] and not la["AuctionIQ_Blacksmithing"])
-check("data addons: each profession's TOC loads on demand, after AuctionIQ, and its files exist",
-      all("## LoadOnDemand: 1" in (d / (d.name + ".toc")).read_text() and "## Dependencies: AuctionIQ" in (d / (d.name + ".toc")).read_text()
-          and all((d / l.strip()).exists() for l in (d / (d.name + ".toc")).read_text().splitlines() if l.strip().endswith(".lua"))
-          for d in (ROOT / "Professions").glob("AuctionIQ_*")))
+# Spec data lives in AuctionIQ itself (no per-profession addons) and each tree is built the first time
+# it's asked for: the stub character opens Alchemy, so Tailoring's tree is never built
+ld = L.eval("""(function()
+  local S = AuctionIQ.Spec
+  local before = rawget(AuctionIQ.SpecData, 2918) == nil and AuctionIQ.SpecSource[2918] ~= nil
+  local t = S.Data(2918)
+  return { before = before, built = t ~= nil and t.name == "Tailoring", same = S.Data(2918) == t,
+    freed = AuctionIQ.SpecSource[2918] == nil, none = S.Data(12345) == nil,
+    scrolls = S.Scrolls() ~= nil and S.Scrolls() == AuctionIQ.EnchantScrolls and AuctionIQ.EnchantScrollSource == nil }
+end)()""")
+check("spec data: a profession's tree is built only when asked for, once, and its builder let go",
+      ld.before and ld.built and ld.same and ld.freed and ld.none)
+check("spec data: the enchant scroll table is built on first use", ld.scrolls)
+check("spec data: no separate profession addons, and every tree file is in the Retail TOC only",
+      not (ROOT / "Professions").exists()
+      and all(("Crafting\\Specs\\" + f.name) in (ROOT / "AuctionIQ.toc").read_text() for f in SPEC_FILES)
+      and "Specs" not in (ROOT / "AuctionIQ_Camelot.toc").read_text())
 
 # The generated data writes each distinct node list once (as P[n]) and the recipes share it: most
 # recipes in a profession use the same few lists, so this keeps the data about a third smaller.
@@ -191,4 +203,4 @@ sh = L.eval("""(function()
   return lists, recipes end)()""")
 check(f"spec data: {sh[1]} recipes share {sh[0]} node lists, each written once",
       sh[0] > 0 and sh[0] * 3 < sh[1]
-      and all(f.read_text().count("local P = {") == 1 for f in (ROOT / "Professions").glob("AuctionIQ_*/Spec.lua")))
+      and all(f.read_text().count("local P = {") == 1 for f in SPEC_FILES))

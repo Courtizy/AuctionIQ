@@ -47,9 +47,9 @@
 1. Download the zip from [Releases](https://github.com/Courtizy/AuctionIQ/releases), or for now
    **Code > Download ZIP** on this page.
 2. Unzip it into `World of Warcraft\_retail_\Interface\AddOns` and make sure the folder is named
-   `AuctionIQ` (rename `AuctionIQ-main` if that's what you got). From the code zip, also move each
-   folder in `AuctionIQ\Professions` (`AuctionIQ_Alchemy` and so on) up into `AddOns`; the release zip
-   already has them there.
+   `AuctionIQ` (rename `AuctionIQ-main` if that's what you got). If you have the old profession
+   folders (`AuctionIQ_Alchemy`, `AuctionIQ_Enchanting` and so on) in `AddOns`, delete them: their data
+   is part of `AuctionIQ` now.
 3. Restart the game completely (a `/reload` doesn't pick up new addon files).
 
 ## Your first 10 minutes

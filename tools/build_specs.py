@@ -1,4 +1,4 @@
-"""Builds Professions/AuctionIQ_<Profession>/Spec.lua from Blizzard's own game tables (DB2), as wago.tools
+"""Builds Crafting/Specs/<Profession>.lua from Blizzard's own game tables (DB2), as wago.tools
 publishes them as CSV. Re-run after a patch:
 
     python3 tools/build_specs.py            # downloads the tables it needs into tools/db2/
@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DB2 = Path(__file__).resolve().parent / "db2"
-OUT = ROOT / "Professions"
+OUT = ROOT / "Crafting" / "Specs"
 TABLES = ["SkillLine", "SkillLineXTraitTree", "SkillLineAbility", "TraitNode", "TraitNodeXTraitNodeEntry", "TraitNodeEntry",
           "TraitDefinition", "TraitCond", "TraitNodeXTraitCond", "ProfessionTrait", "ProfessionTraitXEffect", "ProfessionEffect",
           "ProfessionEffectType", "ProfessionTraitXLabel", "SpellLabel"]
@@ -203,9 +203,14 @@ def shared_recipes(recipes):
 def write(data):
     for name, (line, nodes, recipes) in data.items():
         lists, refs = shared_recipes(recipes)
-        body = "local AuctionIQ = AuctionIQ\nCH.SpecData = AuctionIQ.SpecData or {}\n" + lists
-        body += f'AuctionIQ.SpecData[{line}] = {{ name = "{name}",\n recipes = {refs},\n nodes = {ser(nodes)},\n}}\n'
-        (OUT / f"AuctionIQ_{name}" / "Spec.lua").write_text(HEAD + body, encoding="utf-8")
+        # a function that builds the tables: AuctionIQ.Spec.Data runs it the first time it's asked for
+        # this profession, so a character only builds the trees of the professions it opens
+        body = ("-- Built the first time AuctionIQ.Spec.Data asks for this profession, so a character only builds\n"
+                "-- the trees of the professions it opens.\n"
+                "local _, AuctionIQ = ...\nAuctionIQ.SpecSource = AuctionIQ.SpecSource or {}\n"
+                f"AuctionIQ.SpecSource[{line}] = function()\n" + lists)
+        body += f'return {{ name = "{name}",\n recipes = {refs},\n nodes = {ser(nodes)},\n}}\nend\n'
+        (OUT / f"{name}.lua").write_text(HEAD + body, encoding="utf-8")
         print(f"{name}: {len(nodes)} nodes, {len(recipes)} recipes")
 
 
