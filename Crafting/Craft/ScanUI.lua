@@ -38,7 +38,9 @@ local offset, data = 0, {}
 local scrollBar
 local mode = "recipes"
 --- How many rows the list showing has.
-local function shownRows() return mode == "recipes" and NR or N end
+-- Craft list and Work orders are the narrow window (list over a card); First crafts the wide one
+local function isNarrow() return mode ~= "first" end
+local function shownRows() return isNarrow() and NR or N end
 --- Size the window, only when that changes, and place the docked windows again around it.
 local function resize(w, h)
 	if not (frame and frame.SetSize) then return end
@@ -57,9 +59,9 @@ local COLS = {
 	-- The selected row's numbers are on the card under it. Every column ends by x 400, clear of the
 	-- scroll bar at the narrow table's right edge (TWN + 4)
 	craft = { { "Recipe", 12, 186, "name" }, { "Profit", 202, 144, "bestProfit" }, { "Make", 350, 50, "bestCan" } },
-	-- like CraftSim's: who it's for, rewards, profit, what your reagents cost and the Concentration it takes
-	orders = { { "Recipe", 62, 150, "name" }, { "Customer", 216, 80, "from", "LEFT" }, { "Reagents", 300, 64, "reagentsPct" },
-		{ "Profit", 368, 96, "profit" }, { "", 468, 66, "concentration" } },
+	-- Work orders, the same narrow shape: Claim, the order, whether you hold its reagents and its
+	-- profit; who it's for, what it pays and the Concentration it takes are on the card under it
+	orders = { { "Recipe", 64, 166, "name" }, { "Reagents", 234, 64, "reagentsPct" }, { "Profit", 302, 98, "profit" } },
 	first = { { "Recipe", 12, 290, "name" }, { "Proceeds", 306, 120, "value" }, { "Point costs", 430, 104, "net" } },
 }
 function SUI.Columns(m) return COLS[m] end
@@ -269,7 +271,7 @@ end
 
 --- Which statement each Work orders column shows on hover: Reagents the reagents you supply with
 --- what you hold of each, Profit the statement with its rewards itemised. The others: the row's hover.
-SUI.ORDER_HOVER = { [3] = 5, [4] = 4 }
+SUI.ORDER_HOVER = { [2] = 5, [3] = 4 }
 
 --- A work order's statements: rewards (3), profit (4) or crafting costs (5), laid out like a
 --- statement (AuctionIQ.Window.Book). nil for the rest.
@@ -518,11 +520,12 @@ local function newCard(parent, width, height, onStep)
 	-- the tiles and chips are cards on the card: they sit on their own layer above it
 	local body = CreateFrame("Frame", nil, c)
 	body:SetPoint("TOPLEFT", 0, 0); body:SetSize(width, height)
-	-- two tiles; with one craft the first takes the whole width
+	-- up to three tiles side by side (two crafts, or an order's Pays, Reagents and Profit); one alone
+	-- takes the whole width
 	-- each tile one line: the Concentration it takes on the left, the profit on the right
 	local TY, TH, GAP = -32, 24, 6
 	c.tiles = {}
-	for k = 1, 2 do
+	for k = 1, 3 do
 		local t = { k = k }
 		t.card = T.BorderCard(body, 0, TY, 10, TH)
 		t.edges = {}
@@ -616,13 +619,13 @@ function SUI.DrawCard(c, d)
 	local tiles = d.tiles or {}
 	local n = #tiles
 	local IW, TY, TH, GAP = c.IW, c.TY, c.TH, c.GAP
-	local tw = n == 2 and math.floor((IW - GAP) / 2) or IW
+	local tw = n > 1 and math.floor((IW - (n - 1) * GAP) / n) or IW
 	local p = T.Px(c)
 	for k, t in ipairs(c.tiles) do
 		local x = tiles[k]
 		local on = x ~= nil
 		local tx = CARD_PAD + (k - 1) * (tw + GAP)
-		local w = (k == 2) and (IW - tw - GAP) or tw
+		local w = (k == n and n > 1) and (IW - (n - 1) * (tw + GAP)) or tw
 		t.card:Visible(on)
 		if on then t.card:Place(tx, TY, w, TH) end
 		local best = on and x.best == true and n > 1
@@ -672,7 +675,9 @@ function SUI.DrawCard(c, d)
 	local acts = d.actions or {}
 	setAction(c.queue, acts[1])
 	setAction(c.details, acts[2])
-	for _, b in ipairs(c.steps) do b:SetShown(acts[1] ~= nil) end
+	for _, b in ipairs(c.steps) do b:SetShown(acts[1] ~= nil and not d.noSteps) end
+	-- no stepper (an order): the main button takes the whole width
+	if c.queue.SetWidth then c.queue:SetWidth(d.noSteps and IW or IW - 56) end
 	c:Show()
 	return d
 end
@@ -717,8 +722,9 @@ local function build()
 	SUI.stripDot = Wd.Text(frame, 0, 0, 12, "CENTER", "GameFontDisableSmall")
 	SUI.stripDot:ClearAllPoints(); SUI.stripDot:SetPoint("RIGHT", SUI.stripFirst, "LEFT", 0, 0)
 	SUI.stripDot:SetText("·")
-	SUI.stripOrders = stripLink(frame, function() setMode("orders") end,
-		{ { "Work orders" }, { T.Color("muted", "Every order the game lists, with what it really pays.") } })
+	-- the other narrow list: Work orders from the Craft list, the Craft list from Work orders
+	SUI.stripOrders = stripLink(frame, function() setMode(mode == "orders" and "recipes" or "orders") end,
+		{ { "Work orders or Craft list" }, { T.Color("muted", "Switch between the recipes you can craft and every order the game lists, with what it really pays.") } })
 	SUI.stripOrders:SetPoint("RIGHT", SUI.stripDot, "LEFT", 0, 0)
 	-- the footer: the status, and Fill queue and Scan
 	SUI.footFill = T.Button(frame, "Fill queue", 80, 20)
@@ -732,8 +738,22 @@ local function build()
 	SUI.footScan = T.Button(frame, "Scan", 50, 20)
 	SUI.footScan:SetPoint("RIGHT", SUI.footFill, "LEFT", -4, 0)
 	SUI.footScan:SetScript("OnClick", function() SUI.Start() end)
+	SUI.footNext = T.Button(frame, "Claim next", 100, 20)
+	SUI.footNext:SetPoint("TOPRIGHT", frame, "TOPLEFT", NW - GUT, FOOT_Y - 2)
+	SUI.footNext:SetScript("OnClick", function() SUI.Next() end)
+	SUI.footNext:SetScript("OnEnter", function(self) Wd.Tooltip(self, SUI.NextLines()) end)
+	SUI.footNext:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	SUI.footNext:Hide()
+	SUI.footAll = T.Button(frame, "Queue all", 74, 20)
+	SUI.footAll:SetPoint("RIGHT", SUI.footNext, "LEFT", -4, 0)
+	SUI.footAll:SetScript("OnClick", function()
+		if SUI.QueueAll() > 0 and not AuctionIQ.Window.InTabs("queue") then AuctionIQ.QueueUI.Show() end
+	end)
+	SUI.footAll:SetScript("OnEnter", function(self) Wd.Tooltip(self, SUI.AllLines()) end)
+	SUI.footAll:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	SUI.footAll:Hide()
 	for m, cols in pairs(COLS) do
-		local narrow = m == "craft"
+		local narrow = m ~= "first"
 		local ty = narrow and LY - 6 or -54 -- the rows' top, 6 under the card's
 		local blank = {}
 		for j, c in ipairs(cols) do blank[j] = { "", c[2], c[3], c[5] } end
@@ -742,7 +762,7 @@ local function build()
 			-- a Claim button at the start of each order's row
 			for i, r in ipairs(tables[m]) do
 				local b = T.Button(frame, "Claim", 50, H - 2)
-				b:SetPoint("TOPLEFT", 10, -54 - i * H + 2)
+				b:SetPoint("TOPLEFT", 12, ty - i * H + 2)
 				local lvl = r.button and r.button.GetFrameLevel and r.button:GetFrameLevel()
 				if lvl and b.SetFrameLevel then b:SetFrameLevel(lvl + 2) end
 				b:SetScript("OnClick", function()
@@ -967,24 +987,29 @@ local function showTable()
 			hb.text:SetText(not on and "" or sorted and T.Color("accent", label .. (SORT[m].asc and " ^" or " v")) or label)
 		end
 	end
-	local narrow = mode == "recipes"
-	-- the Craft list is the narrow window, Work orders and First crafts the wide one
+	local narrow = isNarrow()
+	-- the Craft list and Work orders are the narrow window, First crafts the wide one
 	-- (with Details open the Craft list is wider: renderDetails sizes it)
-	if not narrow then resize(W, WH) end
+	if not narrow then resize(W, WH) elseif mode == "orders" then resize(NW, NH) end
 	for _, b in ipairs({ SUI.allButton, SUI.firstButton, SUI.ordersButton, SUI.listButton, SUI.scanButton }) do
 		if b and b.SetShown then b:SetShown(not narrow) end
 	end
-	if SUI.nextButton then SUI.nextButton:SetShown(mode == "orders"); SUI.UpdateNext() end
+	if SUI.nextButton then SUI.nextButton:SetShown(false); SUI.UpdateNext() end
+	-- the footer: Scan and Fill queue for the Craft list, Claim next (the next step) for Work orders
+	if SUI.footNext then SUI.footNext:SetShown(mode == "orders"); SUI.footAll:SetShown(mode == "orders") end
 	for m, b in pairs({ orders = SUI.ordersButton, first = SUI.firstButton }) do
 		if b and b.SetAlpha then b:SetAlpha(mode == m and 1 or 0.65) end
 	end
-	for _, o in ipairs({ SUI.concText, SUI.stripOrders, SUI.stripDot, SUI.stripFirst, SUI.footFill, SUI.footScan }) do
+	for _, o in ipairs({ SUI.concText, SUI.stripOrders, SUI.stripDot, SUI.stripFirst }) do
 		if o and o.SetShown then o:SetShown(narrow) end
+	end
+	for _, o in ipairs({ SUI.footFill, SUI.footScan }) do
+		if o and o.SetShown then o:SetShown(mode == "recipes") end
 	end
 	if SUI.strip then SUI.strip:Visible(narrow) end
 	if status and status.ClearAllPoints then
 		status:ClearAllPoints()
-		if narrow then status:SetPoint("TOPLEFT", GUT + 4, FOOT_Y - 6); status:SetWidth(NW - 2 * GUT - 150)
+		if narrow then status:SetPoint("TOPLEFT", GUT + 4, FOOT_Y - 6); status:SetWidth(NW - 2 * GUT - (mode == "orders" and 190 or 150))
 		else status:SetPoint("TOPLEFT", 12, -31); status:SetWidth(W - 24) end
 	end
 	if cardN and not narrow then cardN:Hide() end
@@ -1074,11 +1099,11 @@ local function nextOrder()
 end
 
 function SUI.UpdateNext()
-	local b = SUI.nextButton
-	if not b then return end
 	local _, step = nextOrder()
 	local label = (step == "Turn in" and "Turn in next") or (step == "Craft" and "Craft next") or (step == "Shatter" and "Shatter next") or "Claim next"
-	if b.text then b.text:SetText(label) elseif b.SetText then b:SetText(label) end
+	for _, b in pairs({ bar = SUI.nextButton, foot = SUI.footNext }) do
+		if b.text then b.text:SetText(label) elseif b.SetText then b:SetText(label) end
+	end
 end
 
 function SUI.NextLines()
@@ -1323,13 +1348,14 @@ local function refreshLists()
 			if d.ok and (d.profit or 0) >= 0 then pays = pays + 1 end
 			if d.kp then kp = kp + 1 end
 		end
-		local fetching = AuctionIQ.Orders.fetching and T.Color("accent", "  Fetching orders from the game...") or ""
-		local olderNote = older > 0 and T.Color("muted", string.format("   %d for other expansions: switch expansion in the profession window", older)) or ""
+		-- one short line in the footer
+		local fetching = AuctionIQ.Orders.fetching and T.Color("accent", "  fetching...") or ""
+		local olderNote = older > 0 and T.Color("muted", string.format("  +%d older", older)) or ""
 		local total = 0
 		for _, d in ipairs(data) do if d.ok and (d.profit or 0) > 0 then total = total + d.profit end end
-		status:SetText(#data > 0 and string.format("%d Total Work Orders: %s profit, %s KP", #data, T.Color("ok", AuctionIQ.FormatMoney(total)), T.Color("accent", kp)) .. olderNote .. fetching
-			or fetching ~= "" and fetching
-			or T.Color("muted", "No work orders found" .. (fetchNote and ": " .. fetchNote or " for this profession right now") .. ". Click Work orders twice to fetch again."))
+		status:SetText(#data > 0 and string.format("%d orders, %s profit, %s KP", #data, T.Color("ok", AuctionIQ.FormatMoney(total)), T.Color("accent", kp)) .. olderNote .. fetching
+			or fetching ~= "" and T.Color("accent", "Fetching orders...")
+			or T.Color("muted", "No work orders" .. (fetchNote and (": " .. fetchNote) or " right now") .. "."))
 	else
 		local cost = 0
 		for _, d in ipairs(data) do if d.net and d.net < 0 then cost = cost - d.net end end
@@ -1357,18 +1383,14 @@ local function refreshLists()
 		if d and mode == "orders" then
 			r.cells[1]:SetText(AuctionIQ.Window.ItemIcon(d.item, 15) .. (d.current and "" or T.Color("muted", "[" .. (d.expansion or "older") .. "] ")) .. (d.name or "?")
 				.. (d.minQuality and (" " .. AuctionIQ.Window.QualityIcon(d.minQuality, 14, d.tiers) .. "+") or "") .. kpTag(d.kp))
-			r.cells[2]:SetText(d.customer or d.from)
 			-- Have when you hold every reagent you supply, Need when any is short (the hover lists them)
-			r.cells[3]:SetText(SUI.ReagentsCell(d))
-			r.cells[4]:SetText(d.ok and money(d.profit) or d.pending and T.Color("muted", "working out...")
+			r.cells[2]:SetText(SUI.ReagentsCell(d))
+			r.cells[3]:SetText(d.ok and money(d.profit) or d.pending and T.Color("muted", "working out...")
 				or T.Color("bad", d.learned == false and "not learned" or d.unpriced and "no price" or "can't reach"))
-			-- the Concentration the craft needs, as CraftSim: 0 when its reagents (and Shatter) reach the rank
-			r.cells[5]:SetText(d.ok and tostring(math.floor((d.concentration or 0) + 0.5)) or T.Color("muted", "-"))
 			-- already crafted: what's left is handing it in, not whether you can reach it
 			if SUI.ClaimState(d) == "turnin" then
-				r.cells[3]:SetText("")
-				r.cells[4]:SetText(T.Color("ok", "crafted"))
-				r.cells[5]:SetText("")
+				r.cells[2]:SetText("")
+				r.cells[3]:SetText(T.Color("ok", "crafted"))
 			end
 			table.insert(out, string.format("%s from=%s profit=%s kp=%s", d.name, d.from, d.profit and math.floor(d.profit) or "-", tostring(d.kp)))
 		elseif d then
@@ -1577,6 +1599,58 @@ function SUI.OrderPanel(d)
 		note = T.Color("muted", (d.costLines and d.costLines[1]) and HELD_NOTE or "The customer provides every reagent."), actions = actions }
 end
 
+--- Work orders' card under the list, in the Craft card's shape: the order's name, what it pays,
+--- what your reagents cost and the profit as tiles (each hovers its statement; Reagents lists the
+--- ones you supply), who it's from and what it asks as chips, one warning, and Claim (or the
+--- order's next step) with Open order under it.
+function SUI.OrderCard(d)
+	if not d then return nil end
+	local T, Wd = AuctionIQ.Theme, AuctionIQ.Window
+	local pays = (d.commission or 0) + (d.rewardValue or 0)
+	local state = SUI.ClaimState(d)
+	local supply = {}
+	for _, row in ipairs(costLineRows(d.costLines)) do supply[#supply + 1] = row end
+	local reagTip = d.ok and SUI.OrderCellLines(d, 5) or nil
+	if reagTip then
+		reagTip[#reagTip + 1] = { " " }
+		reagTip[#reagTip + 1] = { T.Color("accent", "Reagents you supply") }
+		if supply[1] then
+			for _, row in ipairs(supply) do reagTip[#reagTip + 1] = { "  " .. row[1], row[2] } end
+			reagTip[#reagTip + 1] = { T.Color("muted", HELD_NOTE) }
+		else
+			reagTip[#reagTip + 1] = { T.Color("muted", "The customer provides every reagent.") }
+		end
+	end
+	local tiles = {
+		{ head = "Pays", value = money(pays), raw = pays, tip = SUI.OrderCellLines(d, 3) },
+		{ head = "Reagents", value = d.ok and money(d.cost) or T.Color("muted", "-"), raw = d.cost, tip = reagTip },
+		{ head = "Profit", value = d.ok and money(d.profit) or T.Color("muted", "-"), raw = d.profit, tip = d.ok and SUI.OrderCellLines(d, 4) or nil },
+	}
+	local from = (d.kind and (d.kind .. ", ") or "") .. (d.customer or d.from or "?")
+	local asks = (d.minQuality and (Wd.QualityIcon(d.minQuality, 14, d.tiers) .. "+  ") or "")
+		.. Wd.ConcIcon(12) .. " " .. (d.ok and tostring(math.floor((d.concentration or 0) + 0.5)) or "-")
+	local chips = {
+		{ text = T.Color("fg", from), tip = { { "From" }, { T.Color("muted", from) } } },
+		{ text = asks .. T.Color("muted", "  asked"), tip = { { "What it asks" },
+			{ T.Color("muted", (d.minQuality and "At least this quality, " or "") .. "and the Concentration the craft takes to reach it.") } } },
+	}
+	local warn = not d.ok and (d.learned == false and "You haven't learned this recipe" or d.unpriced and "A reagent has no price"
+			or "No craft reaches the quality asked")
+		or (d.profit or 0) < 0 and not d.kp and ("Costs you " .. AuctionIQ.FormatMoney(-d.profit))
+		or d.have == false and "Some reagents you supply are missing"
+		or nil
+	local actions = {}
+	if state then
+		actions[1] = { label = SUI.ClaimLabel(state, d) or "Claim", tip = "The next step for this order.",
+			off = state == "busy" and "Another order is claimed: turn it in or release it first."
+				or state == "pending" and "Waiting for the game to confirm the last step." or nil,
+			run = function() return SUI.Claim(d) end }
+	end
+	actions[#actions + 1] = { label = "Open order", tip = "Show it in the game's order window.", run = function() AuctionIQ.Orders.Open(d.order, d.recipeID) end }
+	return { title = (d.name or "?") .. kpTag(d.kp), item = d.item or false, tiles = tiles, chips = chips, warn = warn,
+		actions = actions, noSteps = true }
+end
+
 --- First crafts: is the knowledge point worth what it costs?
 function SUI.FirstPanel(d)
 	if not d then return nil end
@@ -1625,7 +1699,7 @@ function SUI.DrawStrip()
 	say(SUI.concText, "conc", now and (Wd.ConcIcon(14) .. " " .. now .. T.Color("muted", " / " .. most)) or T.Color("muted", "No Concentration seen yet"))
 	local O = AuctionIQ.Orders
 	local no, nf = O and O.Count and O.Count() or 0, O and O.FirstCount and O.FirstCount()
-	say(SUI.stripOrders.text, "orders", T.Color("accent", no > 0 and ("Orders " .. no) or "Orders"))
+	say(SUI.stripOrders.text, "orders", T.Color("accent", mode == "orders" and "Craft list" or no > 0 and ("Orders " .. no) or "Orders"))
 	say(SUI.stripFirst.text, "first", T.Color("accent", nf and ("First crafts " .. nf) or "First crafts"))
 	return SUI.concText:GetText(), SUI.stripOrders.text:GetText(), SUI.stripFirst.text:GetText()
 end
@@ -1640,8 +1714,13 @@ local function renderDetail()
 		local sr = selectedRow()
 		d = sr and SUI.RecipePanel(sr) or SUI.LiveCard(selected, qty)
 	else
+		if mode == "orders" then SUI.DrawStrip() end
 		for _, x in ipairs(data) do if SUI.RowKey(x) == SUI.selRow then d = x; break end end
-		d = d and (mode == "orders" and SUI.OrderPanel(d) or SUI.FirstPanel(d))
+		d = d and (mode == "orders" and SUI.OrderCard(d) or SUI.FirstPanel(d))
+	end
+	if not d and isNarrow() then
+		d = { title = T.Color("muted", mode == "recipes" and "Pick a recipe" or "Pick an order"), item = false, tiles = {},
+			note = T.Color("muted", "Click a row to see the numbers that answer it.") }
 	end
 	if not d then
 		local ask = mode == "orders" and "TAKE THIS ORDER?" or mode == "first" and "WORTH THE KNOWLEDGE?"
@@ -1649,8 +1728,8 @@ local function renderDetail()
 		d = { kicker = ask, title = T.Color("muted", mode == "recipes" and "Pick a recipe" or "Pick a row"), item = false,
 			note = T.Color("muted", "Click a row to see the numbers that answer it.") }
 	end
-	local panel = mode == "recipes" and cardN or detail
-	AuctionIQ.Measure("craft redraw: side card, draw", mode == "recipes" and SUI.DrawCard or AuctionIQ.Window.DrawSidePanel, panel, d)
+	local panel = isNarrow() and cardN or detail
+	AuctionIQ.Measure("craft redraw: side card, draw", isNarrow() and SUI.DrawCard or AuctionIQ.Window.DrawSidePanel, panel, d)
 	SUI.lastPanel = d
 	SUI.lastDetail = panel
 end

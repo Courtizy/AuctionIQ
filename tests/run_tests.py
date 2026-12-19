@@ -3175,7 +3175,18 @@ rl2 = [plain(l[1]).strip() for l in AuctionIQ.ScanUI.OrderCellLines(by[78], 3).v
 check("orders: hovering Rewards names each reward", rl2[0] == "Rewards" and any("Knowledge Notes" in x for x in rl2))
 ph = [plain(l[1]).strip() for l in AuctionIQ.ScanUI.OrderCellLines(by[78], 4).values()]
 hv = L.eval("AuctionIQ.ScanUI.ORDER_HOVER")
-check("orders: the Reagents column's hover is the reagents you supply, Profit's lists the rewards", hv[3] == 5 and hv[4] == 4 and any("Knowledge Notes" in x for x in ph))
+check("orders: the Reagents column's hover is the reagents you supply, Profit's lists the rewards", hv[2] == 5 and hv[3] == 4 and any("Knowledge Notes" in x for x in ph))
+oc = L.eval("""(function(o) local S = AuctionIQ.ScanUI; local d = S.OrderCard(o)
+  local out = { heads = {}, chips = #d.chips, steps = d.noSteps, act = d.actions[#d.actions].label }
+  for _, t in ipairs(d.tiles) do out.heads[#out.heads + 1] = t.head end
+  out.reagTip = d.tiles[2].tip ~= nil
+  return out end)""")(by[77])
+check("orders card: Pays, Reagents and Profit tiles, two chips, no stepper, Open order last",
+      list(oc.heads.values()) == ["Pays", "Reagents", "Profit"] and oc.chips == 2 and oc.steps and oc.act == "Open order")
+run("AuctionIQ.ScanUI.SetMode('orders')")
+nar = L.eval("{ AuctionIQ.ScanUI.footNext:IsShown(), AuctionIQ.ScanUI.footFill:IsShown(), AuctionIQ.ScanUI.stripOrders:IsShown() }")
+check("orders: the narrow window, Claim next in the footer where Fill queue is, the strip links back to the Craft list",
+      nar[1] and not nar[2] and nar[3])
 tw = L.eval("""(function()
   local f = CreateFrame('Frame'); STUB.entered = {}
   local rows = AuctionIQ.Window.Table(f, { { 'A', 12, 50 }, { 'B', 70, 50 } }, 3, 0, 18, nil, function(_, i) table.insert(STUB.entered, i) end, 200)
@@ -3685,6 +3696,9 @@ hl = [plain(l[1]) for l in hov.values()]
 check("break-even chart hover: the price step under the mouse, and each craft's profit and break-even there",
       hl[0] in ("Sale price at 99% of the estimate", "Sale price at 100% of the estimate", "Sale price at 101% of the estimate") and "  Profit a craft" in hl and "  Breaks even at" in hl)
 audit("craft details")
+run("AuctionIQ.ScanUI.SetDetails(false); AuctionIQ.ScanUI.SetMode('orders')")
+audit("craft orders")
+run("AuctionIQ.ScanUI.SetMode('recipes'); AuctionIQ.ScanUI.SetDetails(true)")
 run("AuctionIQ.ScanUI.SetDetails(false)")
 check("details: Back returns to the list", L.eval("AuctionIQ.ScanUI.DetailsOn()") is False and not AuctionIQ.ScanUI.DetailsShown())
 # Review fixes ---------------------------------------------------------------------------------
