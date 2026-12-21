@@ -30,7 +30,6 @@ Data\Decide.lua
 Data\ConcentrationCurves.lua
 Crafting\Craft\Spec.lua
 Crafting\Specs\Alchemy.lua
-Crafting\Specs\Blacksmithing.lua
 Crafting\Specs\Enchanting.lua
 Crafting\Specs\Engineering.lua
 Crafting\Specs\Inscription.lua
