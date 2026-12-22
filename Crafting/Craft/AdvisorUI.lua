@@ -303,6 +303,9 @@ local function concNow()
 	return c and c.quantity
 end
 
+-- A Concentration craft you haven't the points for now (unknown points don't rule it out).
+local function concShort(x, have) return x and x.concentration and have and have < x.concentration or false end
+
 local function money(c)
 	if not c then return AuctionIQ.Theme.Color("muted", "no price") end
 	return AuctionIQ.Theme.Color(c >= 0 and "ok" or "bad", AuctionIQ.FormatMoney(c))
@@ -330,20 +333,24 @@ function AUI.Render(result, reason)
 	end
 	-- a new recipe (or order) selects its recommended craft, one of it
 	local rkey = tostring(result.recipeID) .. (result.order and ":order" or "")
-	if rkey ~= selRecipe then
-		selRecipe, selQty = rkey, 1
+	local have = concNow()
+	-- the picked craft goes back to the plain one once a craft leaves too little Concentration for
+	-- it, as the Craft list's Best column does; a row you clicked yourself stays
+	if rkey ~= selRecipe or (sel and sel.auto and sel.conc and result.best and concShort(AUI.SelectedRow(), have)) then
+		if rkey ~= selRecipe then selRecipe, selQty = rkey, 1 end
 		-- the pick that earns the most a craft, as the Craft list's Best column has it
 		local b, c = result.best, result.bestConc
+		if concShort(c, have) and b then c = nil end
 		local pick = (c and c.profit and (not b or not b.profit or c.profit > b.profit)) and c or b or c
 		-- the Concentration craft with your own reagents: picked when it earns more, or when the
-		-- cheaper mix it stands in for needs a rank you don't have
+		-- cheaper mix it stands in for needs a rank you don't have (and you have the points for it)
 		for _, x in ipairs(result.rows) do
-			if x.fromBags and x.profit and pick and (x.profit > (pick.profit or 0)
-				or (x.quality == pick.quality and pick.concentration and AuctionIQ.Advisor.MaxCraftable(result, pick, concNow()) < 1)) then
+			if x.fromBags and x.profit and pick and not (concShort(x, have) and b) and (x.profit > (pick.profit or 0)
+				or (x.quality == pick.quality and pick.concentration and AuctionIQ.Advisor.MaxCraftable(result, pick, have) < 1)) then
 				pick = x
 			end
 		end
-		sel = pick and { quality = pick.quality, conc = pick.concentration ~= nil, bags = pick.fromBags or nil } or nil
+		sel = pick and { quality = pick.quality, conc = pick.concentration ~= nil, bags = pick.fromBags or nil, auto = true } or nil
 	end
 	local itemID = (result.best and result.best.item) or (result.bestConc and result.bestConc.item) or (result.model and result.model.output)
 	local head = AuctionIQ.Window.ItemIcon(itemID, 18) .. T.Color("accent", result.name or "?") .. (result.made ~= 1 and T.Color("muted", string.format("  makes %.1f", result.made)) or "")

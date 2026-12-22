@@ -74,6 +74,17 @@ check("profession and Concentration recorded", p is not None and p.conc == 400 a
 crafts = list(p.crafts.values())
 check("best crafts: learned, priced, top quality only", len(crafts) == 1 and crafts[0].name == "Phoenix Oil" and crafts[0].itemID == 100)
 
+cu = L.eval("""(function() local old, asked = C_CurrencyInfo.GetCurrencyInfo, {}
+  C_CurrencyInfo.GetCurrencyInfo = function(id) asked[#asked + 1] = id; return { quantity = 120, maxQuantity = 1000 } end
+  local p = AuctionIQ.Me().professions[2906]
+  STUB.Fire("CURRENCY_DISPLAY_UPDATE", 1220)  -- some other currency: not read
+  local other = #asked
+  STUB.Fire("CURRENCY_DISPLAY_UPDATE", 3000)  -- the open profession's Concentration: saved at once
+  local out = { other = other, conc = p.conc }
+  p.conc = 400; C_CurrencyInfo.GetCurrencyInfo = old
+  return out end)()""")
+check("Concentration spent is saved the moment the game says so, before the Craft list redraws",
+      cu.other == 0 and cu.conc == 120)
 run('STUB.now = STUB.now + 24 * 3600')  # a day later
 check("Concentration refills about 250 a day", AuctionIQ.ConcentrationNow(p)[0] == 650)
 run('STUB.now = STUB.now + 48 * 3600')  # two more days
@@ -153,6 +164,19 @@ check("advisor panel hides with it", not AuctionIQ.AdvisorUI.IsShown())
 run('AuctionIQ.db.settings.advisor.hide = false; AuctionIQ.AdvisorUI.Show(10)')
 check("advisor: a new recipe selects the pick that earns the most a craft, as the Craft list's Best",
       AuctionIQ.AdvisorUI.SelectedRow() is not None and AuctionIQ.AdvisorUI.SelectedRow().profit == max(r.profit for r in AuctionIQ.AdvisorUI.Current().rows.values() if r.profit is not None))
+ac = L.eval("""(function() local A = AuctionIQ.AdvisorUI; local cur = A.Current(); local old = C_CurrencyInfo.GetCurrencyInfo
+  local out = { picked = A.SelectedRow().concentration }
+  C_CurrencyInfo.GetCurrencyInfo = function() return { quantity = 40, maxQuantity = 1000 } end
+  A.Render(cur)  -- a craft spent the points: same recipe, too little Concentration now
+  out.after = A.SelectedRow().concentration; out.afterQ = A.SelectedRow().quality
+  for i, r in ipairs(cur.rows) do if r.concentration then A.RowClick(i); break end end
+  A.Render(cur)  -- a Concentration row you clicked yourself stays picked
+  out.clicked = A.SelectedRow().concentration
+  C_CurrencyInfo.GetCurrencyInfo = old
+  for i, r in ipairs(cur.rows) do if r.recommended then A.RowClick(i) end end
+  return out end)()""")
+check("advisor: once Concentration runs short its Concentration pick goes back to the plain craft; a row you clicked stays",
+      ac.picked == 80 and ac.after is None and ac.afterQ == 2 and ac.clicked == 80)
 run('for i, r in ipairs(AuctionIQ.AdvisorUI.Current().rows) do if r.recommended then AuctionIQ.AdvisorUI.RowClick(i) end end')
 run('AuctionIQ.AdvisorUI.RowClick(1)')            # Q1 without Concentration: selects, queues nothing
 check("advisor: a row click selects it and queues nothing", AuctionIQ.Queue.Count() == 0 and AuctionIQ.AdvisorUI.SelectedRow().quality == 1
