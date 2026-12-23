@@ -143,6 +143,7 @@ function AuctionIQ.RecordProfession()
 	p.skill, p.maxSkill = info.skillLevel, info.maxSkillLevel
 	p.conc, p.concMax = concentration(info.professionID)
 	p.concAt = time()
+	Prof.WatchConcentration(info.professionID, p)
 	if AuctionIQ.Spec then AuctionIQ.Spec.Record(info.professionID) end
 	if not Prof.Walk(info.professionID, p) and AuctionIQ.UI.IsShown() then AuctionIQ.UI.Refresh() end
 end
@@ -156,6 +157,24 @@ end
 AuctionIQ.On("TRADE_SKILL_SHOW", schedule)
 AuctionIQ.On("TRADE_SKILL_LIST_UPDATE", schedule)
 AuctionIQ.On("TRADE_SKILL_DATA_SOURCE_CHANGED", schedule)
+
+-- Concentration spent on a craft: saved at once, not a second later with the rest of the profession.
+-- The Craft list redraws 0.3 s after the same event; reading the saved value before this caught up,
+-- it kept every Concentration pick that cost between the new and old amount until something else
+-- redrew it. Only the open profession's currency is read, and only when it is the one that moved.
+local concCurrency, concProf -- the open profession's Concentration currency, and its saved entry
+AuctionIQ.On("TRADE_SKILL_CLOSE", function() concCurrency, concProf = nil, nil end)
+AuctionIQ.On("CURRENCY_DISPLAY_UPDATE", function(_, currencyType)
+	if not concCurrency or (currencyType and currencyType ~= concCurrency) then return end
+	local c = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(concCurrency)
+	if not (c and c.quantity) then return end
+	concProf.conc, concProf.concMax, concProf.concAt = c.quantity, c.maxQuantity or concProf.concMax, time()
+end)
+function Prof.WatchConcentration(professionID, p)
+	local ui = C_TradeSkillUI
+	local id = ui and ui.GetConcentrationCurrencyID and ui.GetConcentrationCurrencyID(professionID)
+	if id and id ~= 0 then concCurrency, concProf = id, p else concCurrency, concProf = nil, nil end
+end
 
 --- Concentration now, counting the refill since it was last seen.
 function AuctionIQ.ConcentrationNow(p, now)
