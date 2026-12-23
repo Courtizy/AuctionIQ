@@ -2,71 +2,69 @@
 # every recipe's perks exist, and a fully specced tree gives at least what an empty one does.
 # Run from run_tests.py (shares L, check).
 
-# the real data files, loaded fresh: earlier tests swap in small fixture trees
+# the real data files, loaded fresh: earlier tests swap in small fixture data
+SPEC_FILES = [ROOT / "Crafting/Specs" / (n + ".lua") for n in
+              ("Alchemy", "Enchanting", "Engineering", "Inscription", "Jewelcrafting", "Leatherworking", "Tailoring")]
 fresh = L.eval("{ }")
-for f in sorted((ROOT / "Professions").glob("AuctionIQ_*/Spec.lua")):
-    L.eval("function(src, name, ns) local old = AuctionIQ; AuctionIQ = ns; assert(loadstring(src, name))(); AuctionIQ = old end")(f.read_text(), f.parent.name, fresh)
-L.globals().STUB.freshSpec = fresh.SpecData
+for f in SPEC_FILES:
+    L.eval("function(src, name, ns) assert(loadstring(src, name))('AuctionIQ', ns) end")(f.read_text(), f.name, fresh)
+L.globals().STUB.freshSpec = L.eval("""function(ns) local out = {}
+  for line, build in pairs(ns.SpecSource) do out[line] = build() end
+  return out end""")(fresh)
 pf = L.eval("""(function()
   local out = {}
-  local realData = AuctionIQ.SpecData
-  AuctionIQ.SpecData = STUB.freshSpec
   for pid, data in pairs(STUB.freshSpec or {}) do
-    local r = { name = data.name, nodes = 0, bases = 0, recipes = 0, badPerk = 0, badNode = 0, worse = 0, neg = 0, errs = 0, maxSkill = 0 }
-    -- a tree with every node unlocked: once at 0 points, once at max
-    local zero, full = { nodes = {} }, { nodes = {} }
-    local nodeMax = {}
-    for perkID, n in pairs(data.nodes) do
-      r.nodes = r.nodes + 1
-      if n.base then r.bases = r.bases + 1 end
-      if not n.nodeID then r.badNode = r.badNode + 1 end
-      if n.nodeID then
-        nodeMax[n.nodeID] = math.max(nodeMax[n.nodeID] or 0, n.maxRank or 0, n.unlock or 0)
+    local r = { name = data.name, perks = 0, unused = 0, bad = 0, recipes = 0 }
+    local seen = {}
+    for perkID, p in pairs(data.perks) do
+      r.perks = r.perks + 1
+      local any = false
+      for _, k in ipairs({ "mcExtra", "resExtra", "refundExtra" }) do
+        if p[k] then any = true; if not (p[k] > 0 and p[k] <= 1) then r.bad = r.bad + 1 end end
       end
+      if not any then r.bad = r.bad + 1 end
+      local list = data.recipes[perkID]
+      if not list or #list == 0 then r.unused = r.unused + 1 end
+      for _, rid in ipairs(list or {}) do if not seen[rid] then seen[rid] = true; r.recipes = r.recipes + 1 end end
     end
-    for nodeID, mx in pairs(nodeMax) do
-      local perks = {}
-      for perkID, n in pairs(data.nodes) do if n.nodeID == nodeID and not n.base then perks[perkID] = n.unlock or 0 end end
-      zero.nodes[nodeID] = { rank = 0, perks = perks }
-      full.nodes[nodeID] = { rank = mx, perks = perks }
-    end
-    for recipeID, perks in pairs(data.recipes) do
-      r.recipes = r.recipes + 1
-      for _, perkID in ipairs(perks) do if not data.nodes[perkID] then r.badPerk = r.badPerk + 1 end end
-      local ok0, s0 = pcall(AuctionIQ.Spec.RecipeStats, pid, zero, {}, recipeID)
-      local ok1, s1 = pcall(AuctionIQ.Spec.RecipeStats, pid, full, {}, recipeID)
-      if not (ok0 and ok1) then r.errs = r.errs + 1
-      else
-        for _, k in ipairs({ "skill", "multicraft", "resourcefulness", "ingenuity", "mcExtra", "resExtra", "refundExtra", "concReduce" }) do
-          if (s1[k] or 0) < (s0[k] or 0) then r.worse = r.worse + 1 end
-          if (s1[k] or 0) < 0 then r.neg = r.neg + 1 end
-        end
-        if (s1.skill or 0) > r.maxSkill then r.maxSkill = s1.skill end
-      end
-    end
+    for perkID in pairs(data.recipes) do if not data.perks[perkID] then r.bad = r.bad + 1 end end
     out[pid] = r
   end
-  AuctionIQ.SpecData = realData
   return out
 end)()""")
 names = {}
 for pid, r in pf.items():
     names[r.name] = r
-    print(f"  {r.name:<15} {pid}: {r.nodes} perks ({r.bases} base), {r.recipes} recipes, best spec skill +{r.maxSkill}")
-check("professions: all eight Midnight crafting professions have specialization data",
-      sorted(names) == ["Alchemy", "Blacksmithing", "Enchanting", "Engineering", "Inscription", "Jewelcrafting", "Leatherworking", "Tailoring"])
-check("professions: every recipe's perks exist in its tree, and every perk names its node",
-      all(r.badPerk == 0 and r.badNode == 0 for r in pf.values()))
-check("professions: every recipe's spec stats work out without error, never negative",
-      all(r.errs == 0 and r.neg == 0 for r in pf.values()))
-check("professions: a fully specced tree gives every recipe at least what an empty one does",
-      all(r.worse == 0 for r in pf.values()))
-check("professions: a full tree adds skill to some recipe in every profession", all(r.maxSkill > 0 for r in pf.values()))
+    print(f"  {r.name:<15} {pid}: {r.perks} perks with extras over {r.recipes} recipes")
+check("professions: perk data for every Midnight crafting profession that has Multicraft, Resourcefulness or Ingenuity perks (not Blacksmithing)",
+      sorted(names) == ["Alchemy", "Enchanting", "Engineering", "Inscription", "Jewelcrafting", "Leatherworking", "Tailoring"])
+check("professions: every shipped perk adds an extra between 0 and 100% to at least one recipe, and every recipe list names a shipped perk",
+      all(r.bad == 0 and r.unused == 0 and r.perks > 0 for r in pf.values()))
+size = sum(f.stat().st_size for f in SPEC_FILES)
+check(f"professions: only what the game can't tell us is shipped ({size // 1024} KB for all of them)", size < 30 * 1024)
+gs = L.eval("""(function()
+  local S, real = AuctionIQ.Spec, AuctionIQ.SpecData[2906]
+  AuctionIQ.SpecData[2906] = nil
+  AuctionIQ.SpecSource[2906] = AuctionIQ.SpecSource[2906] or function() return STUB.freshSpec[2906] end
+  local d = S.Data(2906)
+  local ok, n = true, 0
+  for perkID, list in pairs(STUB.freshSpec[2906].recipes or {}) do
+    for _, rid in ipairs(list) do
+      n = n + 1
+      local found = false
+      for _, p in ipairs(d.byRecipe[rid] or {}) do if p == perkID then found = true end end
+      ok = ok and found
+    end
+  end
+  AuctionIQ.SpecData[2906] = real
+  return { ok = ok, n = n }
+end)()""")
+check("professions: perk -> recipes is turned around into recipe -> perks when built", gs.ok and gs.n > 0)
 
 # Enchant scroll table: two or three ranks per enchant, all distinct item IDs
 es = L.eval("""(function()
   local n, bad, dup = 0, 0, 0
-  for cd, q in pairs(AuctionIQ.EnchantScrolls or {}) do
+  for cd, q in pairs(AuctionIQ.Spec.Scrolls() or {}) do
     n = n + 1
     if #q < 1 or #q > 3 then bad = bad + 1 end
     local ids = {}
@@ -170,18 +168,26 @@ check("theme: at UI scales 0.53, 0.64, 0.71 and 1.0 (and a resized window) every
       all(c.panels > 0 and c.off == 0 for c in px.values()))
 check("theme: the advisor and the tab strip sit on whole screen pixels per unit at every UI scale", all(c.whole for c in px.values()))
 
-# Data addons: only this character's professions load (the stub character has Alchemy, Enchanting
-# and Cooking), each from its own AuctionIQ_<Profession> folder
-la = L.eval("STUB.addonsLoaded or {}")
-check("data addons: only the professions you have load (Alchemy and Enchanting here, not Tailoring)",
-      la["AuctionIQ_Alchemy"] and la["AuctionIQ_Enchanting"] and not la["AuctionIQ_Tailoring"] and not la["AuctionIQ_Blacksmithing"])
-check("data addons: each profession's TOC loads on demand, after AuctionIQ, and its files exist",
-      all("## LoadOnDemand: 1" in (d / (d.name + ".toc")).read_text() and "## Dependencies: AuctionIQ" in (d / (d.name + ".toc")).read_text()
-          and all((d / l.strip()).exists() for l in (d / (d.name + ".toc")).read_text().splitlines() if l.strip().endswith(".lua"))
-          for d in (ROOT / "Professions").glob("AuctionIQ_*")))
+# Spec data lives in AuctionIQ itself (no per-profession addons) and each tree is built the first time
+# it's asked for: the stub character opens Alchemy, so Tailoring's tree is never built
+ld = L.eval("""(function()
+  local S = AuctionIQ.Spec
+  local before = rawget(AuctionIQ.SpecData, 2918) == nil and AuctionIQ.SpecSource[2918] ~= nil
+  local t = S.Data(2918)
+  return { before = before, built = t ~= nil and t.name == "Tailoring", same = S.Data(2918) == t,
+    freed = AuctionIQ.SpecSource[2918] == nil, none = S.Data(12345) == nil,
+    scrolls = S.Scrolls() ~= nil and S.Scrolls() == AuctionIQ.EnchantScrolls and AuctionIQ.EnchantScrollSource == nil }
+end)()""")
+check("spec data: a profession's tree is built only when asked for, once, and its builder let go",
+      ld.before and ld.built and ld.same and ld.freed and ld.none)
+check("spec data: the enchant scroll table is built on first use", ld.scrolls)
+check("spec data: no separate profession addons, and every perk file is in the Retail TOC only",
+      not (ROOT / "Professions").exists()
+      and all(("Crafting\\Specs\\" + f.name) in (ROOT / "AuctionIQ.toc").read_text() for f in SPEC_FILES)
+      and "Specs" not in (ROOT / "AuctionIQ_Camelot.toc").read_text())
 
-# The generated data writes each distinct node list once (as P[n]) and the recipes share it: most
-# recipes in a profession use the same few lists, so this keeps the data about a third smaller.
+# The generated data writes each distinct recipe list once (as R[n]) and the perks share it: the
+# perks on one path apply to the same recipes.
 sh = L.eval("""(function()
   local lists, recipes = 0, 0
   for _, data in pairs(STUB.freshSpec or {}) do
@@ -189,6 +195,6 @@ sh = L.eval("""(function()
     for _, list in pairs(data.recipes) do recipes = recipes + 1; if not seen[list] then seen[list] = true; lists = lists + 1 end end
   end
   return lists, recipes end)()""")
-check(f"spec data: {sh[1]} recipes share {sh[0]} node lists, each written once",
-      sh[0] > 0 and sh[0] * 3 < sh[1]
-      and all(f.read_text().count("local P = {") == 1 for f in (ROOT / "Professions").glob("AuctionIQ_*/Spec.lua")))
+check(f"spec data: {sh[1]} perks share {sh[0]} recipe lists, each written once",
+      sh[0] > 0 and sh[0] * 2 < sh[1]
+      and all(f.read_text().count("local R = {") == 1 for f in SPEC_FILES))

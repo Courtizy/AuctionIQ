@@ -10,16 +10,7 @@ function UnitClass() return "Druid", "DRUID" end
 function GetRealmName() return "Emerald Dream" end
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 SlashCmdList, UISpecialFrames, RAID_CLASS_COLORS = {}, {}, { DRUID = { colorStr = "ffff7c0a" } }
-C_AddOns = { GetAddOnMetadata = function() return "test" end,
-	-- the profession data addons: the tests hand their sources in STUB.addonFiles
-	LoadAddOn = function(name)
-		local files = STUB.addonFiles and STUB.addonFiles[name]
-		if not files then return false, "MISSING" end
-		STUB.addonsLoaded = STUB.addonsLoaded or {}
-		STUB.addonsLoaded[name] = true
-		for _, f in ipairs(files) do assert(loadstring(f[2], f[1]))() end
-		return true
-	end }
+C_AddOns = { GetAddOnMetadata = function() return "test" end }
 C_Timer = { After = function(_, fn) table.insert(timers, fn) end }
 function STUB.RunTimers() local t = timers; timers = {}; for _, fn in ipairs(t) do fn() end end
 
@@ -324,10 +315,11 @@ C_ProfSpecs = {
 	GetSpecTabIDsForSkillLine = function() return { 1 } end,
 	GetRootPathForTab = function() return 900 end,
 	GetChildrenForPath = function(id) return id == 900 and { 901 } or {} end,
+	GetPerksForPath = function(id) return id == 900 and { { perkID = 9001, isMajorPerk = false } } or {} end,
 	GetTabInfo = function() return { name = "Test Mastery" } end,
 }
 C_Traits = {
-	GetNodeInfo = function(_, id) return { activeRank = (STUB.ranks[id] or -1) + 1, entryIDs = { id }, posX = id * 10, posY = id == 900 and 0 or 600 } end,
+	GetNodeInfo = function(_, id) return { activeRank = (STUB.ranks[id] or -1) + 1, maxRanks = id == 900 and 21 or 11, entryIDs = { id }, posX = id * 10, posY = id == 900 and 0 or 600 } end,
 	GetEntryInfo = function(_, id) return { definitionID = id } end,
 	GetDefinitionInfo = function(id) return { overrideName = "Node " .. id } end,
 }

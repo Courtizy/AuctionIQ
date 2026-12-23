@@ -138,9 +138,10 @@ function A.ScrollOutputs(recipeID, info)
 	local out = {}
 	-- the game has no output item for an enchant (GetRecipeOutputItemData answers nothing useful),
 	-- so the scroll comes from the game's own table keyed by the recipe's craftingDataID (EnchantScrolls)
-	if ui and ui.GetCraftingOperationInfo and AuctionIQ.EnchantScrolls then
+	local scrolls = AuctionIQ.Spec and AuctionIQ.Spec.Scrolls and AuctionIQ.Spec.Scrolls()
+	if ui and ui.GetCraftingOperationInfo and scrolls then
 		local ok, op = pcall(ui.GetCraftingOperationInfo, recipeID, {}, nil, false)
-		local ids = ok and op and op.craftingDataID and AuctionIQ.EnchantScrolls[op.craftingDataID]
+		local ids = ok and op and op.craftingDataID and scrolls[op.craftingDataID]
 		if ids then for q, id in ipairs(ids) do out[q] = id end; return out end
 	end
 	if not (ui and ui.GetRecipeOutputItemData) then return out end
@@ -382,14 +383,21 @@ function A.Measure(recipeID, opts)
 	model.craftingDataID = op0.craftingDataID
 
 	-- What the spec adds that the game doesn't report: perk bonuses to Multicraft items,
-	-- Resourcefulness savings, Ingenuity refunds and Concentration cost.
+	-- Resourcefulness savings and Ingenuity refunds (shipped per recipe, Crafting/Specs).
 	local profID = opts.professionID
-	local tree = profID and AuctionIQ.Spec and AuctionIQ.Spec.Tree(profID)
+	local Spec = AuctionIQ.Spec
+	local tree = profID and Spec and Spec.Tree(profID)
 	model.tree = tree
 	if tree then
-		local s = AuctionIQ.Spec.CurrentStats(profID, tree, recipeID)
-		model.stats0.mcExtra, model.stats0.resExtra = s.mcExtra, s.resExtra
-		model.stats0.refundExtra, model.stats0.concReduce = s.refundExtra, s.concReduce
+		local s = Spec.CurrentStats(profID, tree, recipeID)
+		model.stats0.mcExtra, model.stats0.resExtra, model.stats0.refundExtra = s.mcExtra, s.resExtra, s.refundExtra
+	end
+	-- The Concentration cut the perks give, from what the game charges now against its plain curve,
+	-- so costs at other skill levels (other reagent mixes) carry it too.
+	if Spec and Spec.ConcReduce and model.supportsQualities and model.craftingDataID then
+		local opc = concOperation(model, base, {})
+		model.stats0.concReduce = Spec.ConcReduce(model.craftingDataID, model.difficulty, model.skill0,
+			opc and opc.concentrationCost) or 0
 	end
 
 	-- Midnight enchanting crafts cast Shatter first (the Craft button does it), so count Shattering

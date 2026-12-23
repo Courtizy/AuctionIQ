@@ -1,12 +1,14 @@
-"""Builds Professions/AuctionIQ_<Profession>/Spec.lua from Blizzard's own game tables (DB2), as wago.tools
+"""Builds Crafting/Specs/<Profession>.lua from Blizzard's own game tables (DB2), as wago.tools
 publishes them as CSV. Re-run after a patch:
 
     python3 tools/build_specs.py            # downloads the tables it needs into tools/db2/
     python3 tools/build_specs.py --offline  # uses the copies already in tools/db2/
 
-For each Midnight crafting profession it writes the specialization nodes (path nodes with their
+For each Midnight crafting profession it works out the specialization nodes (path nodes with their
 ranks, perks with the path they hang off and the rank that unlocks them), each node's stats, and
-for each recipe the nodes whose bonuses apply to it. Disenchanting skill and Tailoring's cloth drop
+for each recipe the nodes whose bonuses apply to it, then writes only what the game can't tell
+AuctionIQ at run time: the perks that add Multicraft items, Resourcefulness savings or Ingenuity
+refund, and the recipes each one applies to. Disenchanting skill and Tailoring's cloth drop
 chance come out as "gatherskill"; perks the game describes only in words keep those words ("text"). A node applies to a recipe when the node's
 profession trait and the recipe's spell share a label (ProfessionTraitXLabel / SpellLabel).
 """
@@ -19,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DB2 = Path(__file__).resolve().parent / "db2"
-OUT = ROOT / "Professions"
+OUT = ROOT / "Crafting" / "Specs"
 TABLES = ["SkillLine", "SkillLineXTraitTree", "SkillLineAbility", "TraitNode", "TraitNodeXTraitNodeEntry", "TraitNodeEntry",
           "TraitDefinition", "TraitCond", "TraitNodeXTraitCond", "ProfessionTrait", "ProfessionTraitXEffect", "ProfessionEffect",
           "ProfessionEffectType", "ProfessionTraitXLabel", "SpellLabel"]
@@ -183,30 +185,65 @@ def ser(v):
     return "{" + ",".join(parts) + "}"
 
 
-def shared_recipes(recipes):
-    """Recipes mostly share their node lists (Alchemy: 80 recipes, 12 lists). Writes each distinct
-    list once, as P[n], and the recipes point at them: the same data in about a third less memory.
-    The lists are read, never changed, so sharing them is safe."""
-    lists, index = [], {}
-    refs = {}
+# The game reports a recipe's skill, stat ratings and Concentration cost at your ranks, and the tree
+# itself (paths, ranks, perks). What it doesn't report is which perks add Multicraft items,
+# Resourcefulness savings or Ingenuity refund to which recipe: that is all we ship.
+EXTRAS = {"additionalitemscraftedwithmulticraft": "mcExtra", "reagentssavedfromresourcefulness": "resExtra",
+          "ingenuityrefundincrease": "refundExtra"}
+
+
+def minimal(nodes, recipes):
+    """{perkID: {base?, mcExtra?, resExtra?, refundExtra?}} (fractions; a base path's is per rank) and
+    {perkID: [recipeID, ...]}, for the perks that add an extra to at least one recipe."""
+    perks = {}
+    for pid, n in nodes.items():
+        ex = {EXTRAS[k]: round(v / 100, 4) for k, v in (n.get("stats") or {}).items() if k in EXTRAS and v}
+        if ex:
+            perks[pid] = ({"base": True} if n.get("base") else {}) | ex
+    by = defaultdict(list)
     for rid in sorted(recipes):
-        key = tuple(recipes[rid])
+        for pid in recipes[rid]:
+            if pid in perks and rid not in by[pid]:
+                by[pid].append(rid)
+    perks = {pid: v for pid, v in perks.items() if by.get(pid)}
+    return perks, {pid: by[pid] for pid in perks}
+
+
+def shared_lists(by):
+    """Perks on the same path apply to the same recipes: writes each distinct list once, as R[n], and
+    the perks point at them. The lists are read, never changed, so sharing them is safe."""
+    lists, index, refs = [], {}, {}
+    for pid in sorted(by):
+        key = tuple(by[pid])
         if key not in index:
             lists.append(list(key))
             index[key] = len(lists)
-        refs[rid] = index[key]
-    head = "local P = {\n" + "".join(f" {ser(l)},\n" for l in lists) + "}\n"
-    body = "{" + ",".join(f"[{rid}]=P[{refs[rid]}]" for rid in sorted(refs)) + "}"
+        refs[pid] = index[key]
+    head = "local R = {\n" + "".join(f" {ser(l)},\n" for l in lists) + "}\n"
+    body = "{" + ",".join(f"[{pid}]=R[{refs[pid]}]" for pid in sorted(refs)) + "}"
     return head, body
 
 
 def write(data):
+    for old in OUT.glob("*.lua"):
+        if old.name != "EnchantScrolls.lua" and old.stem not in data:
+            old.unlink()
     for name, (line, nodes, recipes) in data.items():
-        lists, refs = shared_recipes(recipes)
-        body = "local AuctionIQ = AuctionIQ\nCH.SpecData = AuctionIQ.SpecData or {}\n" + lists
-        body += f'AuctionIQ.SpecData[{line}] = {{ name = "{name}",\n recipes = {refs},\n nodes = {ser(nodes)},\n}}\n'
-        (OUT / f"AuctionIQ_{name}" / "Spec.lua").write_text(HEAD + body, encoding="utf-8")
-        print(f"{name}: {len(nodes)} nodes, {len(recipes)} recipes")
+        perks, by = minimal(nodes, recipes)
+        if not perks:  # nothing the game can't tell us (Blacksmithing): no file
+            (OUT / f"{name}.lua").unlink(missing_ok=True)
+            print(f"{name}: no perks with extras, no file")
+            continue
+        lists, refs = shared_lists(by)
+        # a function that builds the tables: AuctionIQ.Spec.Data runs it the first time it's asked for
+        # this profession, so a character only builds the professions it crafts with
+        body = ("-- Which perks add Multicraft items, Resourcefulness savings or Ingenuity refund to which recipes\n"
+                "-- (the game reports the rest). Built the first time AuctionIQ.Spec.Data asks for this profession.\n"
+                "local _, AuctionIQ = ...\nAuctionIQ.SpecSource = AuctionIQ.SpecSource or {}\n"
+                f"AuctionIQ.SpecSource[{line}] = function()\n" + lists)
+        body += f'return {{ name = "{name}",\n perks = {ser(perks)},\n recipes = {refs},\n}}\nend\n'
+        (OUT / f"{name}.lua").write_text(HEAD + body, encoding="utf-8")
+        print(f"{name}: {len(perks)} perks over {len({r for l in by.values() for r in l})} recipes")
 
 
 if __name__ == "__main__":

@@ -29,6 +29,14 @@ Data\Stats.lua
 Data\Decide.lua
 Data\ConcentrationCurves.lua
 Crafting\Craft\Spec.lua
+Crafting\Specs\Alchemy.lua
+Crafting\Specs\Enchanting.lua
+Crafting\Specs\Engineering.lua
+Crafting\Specs\Inscription.lua
+Crafting\Specs\Jewelcrafting.lua
+Crafting\Specs\Leatherworking.lua
+Crafting\Specs\Tailoring.lua
+Crafting\Specs\EnchantScrolls.lua
 Core\Tooltip.lua
 Crafting\Craft\Professions.lua
 Crafting\Queue\Cooldowns.lua
