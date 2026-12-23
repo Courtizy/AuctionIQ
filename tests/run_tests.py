@@ -1377,7 +1377,10 @@ lc = L.eval("AuctionIQ.ScanUI.lastPanel")
 check("Craft card: the open recipe's slim card: profit with and without Concentration, a point, sales and how many",
       lc is not None and lc.kicker is None and lc.figures is None and len(list(lc.tiles.values())) >= 1
       and [plain(x.text).split("  ")[1] for x in lc.chips.values()] == ["sell a day", "able to craft"]
-      and lc.section is None and [plain(x.label).split(" ")[0] for x in lc.actions.values()] == ["Queue", "Details"])
+      and lc.section is None and [plain(x.label).split(" ")[0] for x in lc.actions.values()] == ["Queue", "Details", "Craft"])
+ca = lc.actions[3]
+check("Craft card: a Craft button after Queue crafts the amount now (up to what you can make), or says why it can't",
+      plain(ca.label).startswith("Craft ") and (ca.off is not None or ca.run is not None))
 check("Craft card: Queue starts at the suggestion (a week of sales, capped by what you can make)",
       plain(lc.actions[1].label).startswith("Queue %d" % AuctionIQ.ScanUI.Suggest(AuctionIQ.ScanUI.SelectedRow() or L.eval("{}"))))
 run("AuctionIQ.ScanUI.SetQty(3)")
@@ -3175,7 +3178,19 @@ rl2 = [plain(l[1]).strip() for l in AuctionIQ.ScanUI.OrderCellLines(by[78], 3).v
 check("orders: hovering Rewards names each reward", rl2[0] == "Rewards" and any("Knowledge Notes" in x for x in rl2))
 ph = [plain(l[1]).strip() for l in AuctionIQ.ScanUI.OrderCellLines(by[78], 4).values()]
 hv = L.eval("AuctionIQ.ScanUI.ORDER_HOVER")
-check("orders: the Reagents column's hover is the reagents you supply, Profit's lists the rewards", hv[3] == 5 and hv[4] == 4 and any("Knowledge Notes" in x for x in ph))
+check("orders: the Reagents column's hover is the reagents you supply, Profit's lists the rewards", hv[2] == 5 and hv[3] == 4 and any("Knowledge Notes" in x for x in ph))
+oc = L.eval("""(function(o) local S = AuctionIQ.ScanUI; local d = S.OrderCard(o)
+  local out = { heads = {}, chips = #d.chips, steps = d.noSteps, act = d.actions[#d.actions].label }
+  for _, t in ipairs(d.tiles) do out.heads[#out.heads + 1] = t.head end
+  out.reagTip = d.tiles[2].tip ~= nil
+  return out end)""")(by[77])
+check("orders card: Pays, Cost and Profit tiles, two chips, no stepper, Open order last",
+      list(oc.heads.values()) == ["Pays", "Cost", "Profit"] and oc.chips == 2 and oc.steps and oc.act == "Open order")
+run("AuctionIQ.ScanUI.SetMode('orders')")
+nar = L.eval("{ AuctionIQ.ScanUI.footNext:IsShown(), AuctionIQ.ScanUI.footFill:IsShown(), AuctionIQ.ScanUI.stripOrders:IsShown() }")
+check("orders: the narrow window, Claim next in the footer where Fill queue is, the strip links back to the Craft list",
+      nar[1] and not nar[2] and nar[3])
+check("orders: the list fits its orders (at least 4 rows), not 12 empty ones", L.eval("AuctionIQ.ScanUI.ListRows()") == 4)
 tw = L.eval("""(function()
   local f = CreateFrame('Frame'); STUB.entered = {}
   local rows = AuctionIQ.Window.Table(f, { { 'A', 12, 50 }, { 'B', 70, 50 } }, 3, 0, 18, nil, function(_, i) table.insert(STUB.entered, i) end, 200)
@@ -3685,6 +3700,13 @@ hl = [plain(l[1]) for l in hov.values()]
 check("break-even chart hover: the price step under the mouse, and each craft's profit and break-even there",
       hl[0] in ("Sale price at 99% of the estimate", "Sale price at 100% of the estimate", "Sale price at 101% of the estimate") and "  Profit a craft" in hl and "  Breaks even at" in hl)
 audit("craft details")
+run("AuctionIQ.ScanUI.SetDetails(false); AuctionIQ.ScanUI.SetMode('orders')")
+audit("craft orders")
+g = L.eval("""(function(o) local S = AuctionIQ.ScanUI; local c = S.NarrowCard(); S.DrawCard(c, S.OrderCard(o))
+  local t = c.tiles; return { t[1].y, t[2].y, t[3].y, t[1].w + t[2].w + c.GAP, t[3].w, c.IW, c.shift, c:GetHeight() } end)""")(by[77])
+check("orders card: Pays and Cost side by side, Profit across the whole width under them, the card a row taller",
+      g[1] == g[2] and g[3] < g[1] and g[4] == g[6] and g[5] == g[6] and g[7] > 0 and g[8] > L.eval("AuctionIQ.ScanUI.PANEL_H or 172"))
+run("AuctionIQ.ScanUI.SetMode('recipes'); AuctionIQ.ScanUI.SetDetails(true)")
 run("AuctionIQ.ScanUI.SetDetails(false)")
 check("details: Back returns to the list", L.eval("AuctionIQ.ScanUI.DetailsOn()") is False and not AuctionIQ.ScanUI.DetailsShown())
 # Review fixes ---------------------------------------------------------------------------------
