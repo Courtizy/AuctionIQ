@@ -111,24 +111,23 @@ function D.SpentCost(result, r)
 	return total, paidPart
 end
 
---- Break-even: the sale price per item that gets back what the reagents cost you (what you paid for
---- those you hold, today's price for the rest), after the cut, Multicraft, Resourcefulness and
---- deposits. today: the same at today's prices for every reagent; paid: how much was what you paid.
+--- Break-even: the sale price per item that gets back what the reagents cost at today's prices
+--- (the same basis as Profit), after the cut, Multicraft, Resourcefulness and deposits.
+--- atPaid: the same with what you paid for the reagents you hold, when the ledger knows and it
+--- differs; paid: how much of that cost was what you paid.
 function D.BreakEven(result, r)
 	local parts = D.RowParts(result, r)
 	if not parts then return nil end
+	local be = D.BreakEvenParts(parts, r.price)
+	if not be then return nil end
 	local spent, paid = D.SpentCost(result, r)
-	local be
-	if spent then
+	if spent and paid and paid > 0 then
 		local p2 = {}
 		for k, v in pairs(parts) do p2[k] = v end
 		p2.consumed = spent
-		be = D.BreakEvenParts(p2, r.price)
-		if be then be.paid = paid and paid > 0 and paid or nil; be.spent = spent end
+		local own = D.BreakEvenParts(p2, r.price)
+		if own and math.abs(own.price - be.price) >= 1 then be.atPaid, be.paid = own.price, paid end
 	end
-	local today = D.BreakEvenParts(parts, r.price)
-	be = be or today
-	if be and today then be.today = today.price end
 	return be
 end
 
